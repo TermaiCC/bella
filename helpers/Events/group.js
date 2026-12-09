@@ -248,6 +248,191 @@ export default async function on({ cht, Exp, store, ev, is, chatDb }) {
 
   ev.on(
     {
+      cmd: ['warn', 'warning', 'peringatan'],
+      listmenu: ['warn <options>'],
+      tag: 'group',
+      isGroup: true,
+      isAdmin: true,
+      isBotAdmin: true,
+    },
+    async () => {
+      let groupDb = (preferences[cht.id] ??= {});
+      groupDb.warn ??= {};
+      let q = (cht.q || '').trim();
+      let args = q.split(/\s+/).filter(Boolean);
+      let subCmd = args[0]?.toLowerCase() || '';
+
+      if (!q && !cht.quoted && !cht.mention?.length) {
+        return cht.reply(infos.group.warn.guide);
+      }
+
+      if (['resetall', 'clearall'].includes(subCmd)) {
+        delete groupDb.warn;
+        preferences[cht.id] = groupDb;
+        return cht.reply(infos.group.warn.resetAll);
+      }
+
+      if (['list', 'all', 'daftary'].includes(subCmd)) {
+        let entries = Object.entries(groupDb.warn || {});
+        let activeMembers = [];
+
+        for (let [userJid, types] of entries) {
+          let activeTypes = [];
+          for (let [t, data] of Object.entries(types || {})) {
+            if (data && data.value > 0) {
+              let max = ['antitagsw', 'antibot'].includes(t) ? 1 : t === 'antispam' ? 5 : 3;
+              activeTypes.push(`  └ ⚠️ *${t.toUpperCase()}:* ${data.value}/${max} warn`);
+            }
+          }
+          if (activeTypes.length > 0) {
+            activeMembers.push({
+              sender: userJid,
+              details: activeTypes.join('\n'),
+            });
+          }
+        }
+
+        if (activeMembers.length === 0) {
+          return cht.reply(infos.group.warn.listEmpty);
+        }
+
+        return cht.reply(infos.group.warn.listWarn(activeMembers), {
+          mentions: activeMembers.map((m) => m.sender),
+        });
+      }
+
+      let targetJid = null;
+      let targetInput = '';
+
+      if (cht.mention?.length > 0) {
+        targetJid = await func.getSender(cht.mention[0], { lid: true });
+      } else if (cht.quoted?.sender) {
+        targetJid = await func.getSender(cht.quoted.sender, { lid: true });
+      } else if (args[0] && !['add', 'del', 'min', 'remove', 'dec', 'reset', 'clear', 'check', 'cek', 'status'].includes(subCmd)) {
+        targetInput = args[0].replace(/[^0-9]/g, '');
+        if (targetInput.length >= 7) {
+          targetJid = await func.getSender(`${targetInput}@s.whatsapp.net`, { lid: true });
+        }
+      } else if (args[1]) {
+        targetInput = args[1].replace(/[^0-9]/g, '');
+        if (targetInput.length >= 7) {
+          targetJid = await func.getSender(`${targetInput}@s.whatsapp.net`, { lid: true });
+        }
+      }
+
+      if (!targetJid) {
+        return cht.reply(infos.group.warn.noTarget);
+      }
+
+      let botNumber = String(Exp.number || Exp.user?.id?.split(':')[0] || '').replace(/[^0-9]/g, '');
+      let botJid = `${botNumber}@s.whatsapp.net`;
+      if (targetJid === botJid || targetJid.includes(botNumber)) {
+        return cht.reply(infos.group.warn.cannotWarnBot);
+      }
+
+      let isTargetAdmin = Exp.groupAdmins?.includes(targetJid) || Exp.groupAdmins?.includes(`${targetJid.split('@')[0]}@s.whatsapp.net`);
+      if (isTargetAdmin && !['check', 'cek', 'status'].includes(subCmd)) {
+        return cht.reply(infos.group.warn.cannotWarnAdmin);
+      }
+
+      let knownTypes = ['antilink', 'antitoxic', 'antispam', 'antibot', 'antich', 'antimedia', 'antitagall', 'manual', 'antitagsw', 'antivideo', 'antiimage', 'antisticker', 'antiaudio', 'antidoc', 'antivoice'];
+
+      if (['check', 'cek', 'status'].includes(subCmd) || (q && !args[1] && !cht.quoted && subCmd.startsWith('@'))) {
+        let userWarns = groupDb.warn[targetJid] || {};
+        let activeItems = [];
+
+        for (let [t, data] of Object.entries(userWarns)) {
+          if (data && data.value > 0) {
+            let max = ['antitagsw', 'antibot'].includes(t) ? 1 : t === 'antispam' ? 5 : 3;
+            let expiry = data.reset ? dateFormatter(data.reset, 'Asia/Jakarta') : '24 jam';
+            activeItems.push({ type: t, value: data.value, max, expiry });
+          }
+        }
+
+        if (activeItems.length === 0) {
+          return cht.reply(infos.group.warn.checkClean(targetJid), { mentions: [targetJid] });
+        }
+
+        return cht.reply(infos.group.warn.checkStatus(targetJid, activeItems), { mentions: [targetJid] });
+      }
+
+      if (['reset', 'clear'].includes(subCmd)) {
+        let specificType = args.find((a, i) => i > 0 && knownTypes.includes(a.toLowerCase()))?.toLowerCase();
+        if (specificType) {
+          if (groupDb.warn[targetJid]?.[specificType]) {
+            delete groupDb.warn[targetJid][specificType];
+          }
+        } else {
+          delete groupDb.warn[targetJid];
+        }
+        preferences[cht.id] = groupDb;
+        return cht.reply(infos.group.warn.resetUser(targetJid, specificType), { mentions: [targetJid] });
+      }
+
+      if (['del', 'min', 'remove', 'dec'].includes(subCmd)) {
+        let num = parseInt(args.find((a, i) => i > 0 && /^\d+$/.test(a))) || 1;
+        let specificType = args.find((a, i) => i > 0 && knownTypes.includes(a.toLowerCase()))?.toLowerCase() || 'manual';
+
+        let userWarns = (groupDb.warn[targetJid] ??= {});
+        let currentData = userWarns[specificType] || { value: 0, reset: Date.now() + 86400000 };
+        let max = ['antitagsw', 'antibot'].includes(specificType) ? 1 : specificType === 'antispam' ? 5 : 3;
+
+        currentData.value = Math.max(0, currentData.value - num);
+
+        if (currentData.value <= 0) {
+          delete userWarns[specificType];
+          if (Object.keys(userWarns).length === 0) {
+            delete groupDb.warn[targetJid];
+          }
+          preferences[cht.id] = groupDb;
+          return cht.reply(infos.group.warn.removed(targetJid, specificType), { mentions: [targetJid] });
+        }
+
+        userWarns[specificType] = currentData;
+        preferences[cht.id] = groupDb;
+        return cht.reply(infos.group.warn.decreased(targetJid, currentData.value, max, specificType), { mentions: [targetJid] });
+      }
+
+      let addNum = 1;
+      let matchedNum = args.find((a, i) => i > 0 && /^\d+$/.test(a));
+      if (['add', 'tambah'].includes(subCmd) && matchedNum) {
+        addNum = parseInt(matchedNum) || 1;
+      }
+
+      let specificType = args.find((a, i) => (subCmd === 'add' ? i > 0 : true) && knownTypes.includes(a.toLowerCase()))?.toLowerCase() || 'manual';
+      let reason = args.filter((a) => !['add', 'tambah'].includes(a.toLowerCase()) && !/^\d+$/.test(a) && !knownTypes.includes(a.toLowerCase()) && !a.startsWith('@') && a !== targetInput).join(' ');
+
+      let max = ['antitagsw', 'antibot'].includes(specificType) ? 1 : specificType === 'antispam' ? 5 : 3;
+      let userWarns = (groupDb.warn[targetJid] ??= {});
+      let currentData = userWarns[specificType] || { value: 0, reset: Date.now() + 86400000 };
+
+      if (currentData.reset < Date.now()) {
+        currentData.value = 0;
+        currentData.reset = Date.now() + 86400000;
+      }
+
+      currentData.value += addNum;
+
+      if (currentData.value >= max) {
+        delete userWarns[specificType];
+        if (Object.keys(userWarns).length === 0) {
+          delete groupDb.warn[targetJid];
+        }
+        preferences[cht.id] = groupDb;
+
+        await cht.reply(infos.group.warn.kicked(targetJid, max, specificType), { mentions: [targetJid] });
+        return Exp.groupParticipantsUpdate(id, [targetJid], 'remove');
+      }
+
+      userWarns[specificType] = currentData;
+      preferences[cht.id] = groupDb;
+
+      return cht.reply(infos.group.warn.added(targetJid, currentData.value, max, specificType, reason), { mentions: [targetJid] });
+    }
+  );
+
+  ev.on(
+    {
       cmd: ['getpp'],
       listmenu: ['getpp'],
       tag: 'group',

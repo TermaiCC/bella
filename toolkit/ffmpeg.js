@@ -50,7 +50,28 @@ export async function processMedia(
       finalArgs.push('-threads', '1');
     }
 
-    command.outputOptions(finalArgs);
+    const inputOptions = [];
+    const outputOptions = [];
+
+    for (let i = 0; i < finalArgs.length; i++) {
+      const arg = finalArgs[i];
+      if (typeof arg === 'string' && (arg === '-sseof' || arg === '-itsoffset')) {
+        inputOptions.push(arg);
+        if (i + 1 < finalArgs.length) {
+          inputOptions.push(finalArgs[++i]);
+        }
+      } else if (typeof arg === 'string' && (arg.startsWith('-sseof=') || arg.startsWith('-itsoffset='))) {
+        const [optKey, ...optVal] = arg.split('=');
+        inputOptions.push(optKey, optVal.join('='));
+      } else {
+        outputOptions.push(arg);
+      }
+    }
+
+    if (inputOptions.length > 0) {
+      command.inputOptions(inputOptions);
+    }
+    command.outputOptions(outputOptions);
 
     if (['png', 'jpg', 'jpeg', 'webp'].includes(format)) {
       let vcodec = format === 'jpg' || format === 'jpeg' ? 'mjpeg' : format === 'webp' ? 'libwebp' : 'png';
@@ -918,6 +939,294 @@ export async function concatAudios(inputs, outputPath = null) {
         }
       })
       .mergeToFile(tempOutputFile, './toolkit/db');
+  });
+}
+
+export async function imageWithAudio(imageInput, audioInput, outputPath = null) {
+  return new Promise((resolve, reject) => {
+    let tempFiles = [];
+    let imgPath = null;
+    let audPath = null;
+    const tmpDir = fs.existsSync('./toolkit/db') ? path.resolve('./toolkit/db') : os.tmpdir();
+
+    if (Buffer.isBuffer(imageInput)) {
+      imgPath = path.resolve(tmpDir, `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.png`);
+      fs.writeFileSync(imgPath, imageInput);
+      tempFiles.push(imgPath);
+    } else {
+      imgPath = path.resolve(imageInput);
+    }
+
+    if (Buffer.isBuffer(audioInput)) {
+      audPath = path.resolve(tmpDir, `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp3`);
+      fs.writeFileSync(audPath, audioInput);
+      tempFiles.push(audPath);
+    } else {
+      audPath = path.resolve(audioInput);
+    }
+
+    let isTempOutput = false;
+    let tempOutputFile = outputPath;
+    if (!tempOutputFile) {
+      tempOutputFile = path.resolve(tmpDir, `img_aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`);
+      isTempOutput = true;
+    }
+
+    const cleanup = () => {
+      tempFiles.forEach((f) => {
+        if (fs.existsSync(f)) {
+          try { fs.unlinkSync(f); } catch (e) {}
+        }
+      });
+      if (isTempOutput && tempOutputFile && fs.existsSync(tempOutputFile)) {
+        try { fs.unlinkSync(tempOutputFile); } catch (e) {}
+      }
+    };
+
+    const args = [
+      '-y',
+      '-loop', '1',
+      '-i', imgPath,
+      '-i', audPath,
+      '-c:v', 'libx264',
+      '-tune', 'stillimage',
+      '-c:a', 'aac',
+      '-b:a', '192k',
+      '-pix_fmt', 'yuv420p',
+      '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+      '-shortest',
+      '-threads', '2',
+      tempOutputFile
+    ];
+
+    const proc = spawn('ffmpeg', args);
+    let stderr = '';
+    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    proc.on('close', (code) => {
+      if (code === 0) {
+        if (isTempOutput) {
+          try {
+            const resBuf = fs.readFileSync(tempOutputFile);
+            cleanup();
+            resolve(resBuf);
+          } catch (err) {
+            cleanup();
+            reject(err);
+          }
+        } else {
+          cleanup();
+          resolve(tempOutputFile);
+        }
+      } else {
+        cleanup();
+        reject(new Error(`FFmpeg imageWithAudio failed: ${stderr.slice(-300)}`));
+      }
+    });
+    proc.on('error', (err) => {
+      cleanup();
+      reject(err);
+    });
+  });
+}
+
+export async function mixAudioVideo(videoInput, audioInput, options = {}, outputPath = null) {
+  return new Promise((resolve, reject) => {
+    let tempFiles = [];
+    let vidPath = null;
+    let audPath = null;
+    const tmpDir = fs.existsSync('./toolkit/db') ? path.resolve('./toolkit/db') : os.tmpdir();
+
+    if (Buffer.isBuffer(videoInput)) {
+      vidPath = path.resolve(tmpDir, `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`);
+      fs.writeFileSync(vidPath, videoInput);
+      tempFiles.push(vidPath);
+    } else {
+      vidPath = path.resolve(videoInput);
+    }
+
+    if (Buffer.isBuffer(audioInput)) {
+      audPath = path.resolve(tmpDir, `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp3`);
+      fs.writeFileSync(audPath, audioInput);
+      tempFiles.push(audPath);
+    } else {
+      audPath = path.resolve(audioInput);
+    }
+
+    let isTempOutput = false;
+    let tempOutputFile = outputPath;
+    if (!tempOutputFile) {
+      tempOutputFile = path.resolve(tmpDir, `mix_va_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp4`);
+      isTempOutput = true;
+    }
+
+    const cleanup = () => {
+      tempFiles.forEach((f) => {
+        if (fs.existsSync(f)) {
+          try { fs.unlinkSync(f); } catch (e) {}
+        }
+      });
+      if (isTempOutput && tempOutputFile && fs.existsSync(tempOutputFile)) {
+        try { fs.unlinkSync(tempOutputFile); } catch (e) {}
+      }
+    };
+
+    let hasOriginalAudio = false;
+    try {
+      const probeCheck = execSync(`ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of default=noprint_wrappers=1:nokey=1 "${vidPath}"`, { timeout: 5000 }).toString().trim();
+      if (probeCheck === 'audio') {
+        hasOriginalAudio = true;
+      }
+    } catch (e) {
+      hasOriginalAudio = false;
+    }
+
+    const replace = Boolean(options.replace || !hasOriginalAudio);
+    const bgmVol = typeof options.bgmVolume === 'number' ? options.bgmVolume : 1.0;
+    const vidVol = typeof options.videoVolume === 'number' ? options.videoVolume : 1.0;
+
+    let args = ['-y', '-i', vidPath, '-i', audPath];
+
+    if (replace) {
+      args.push('-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-shortest');
+    } else {
+      args.push(
+        '-filter_complex',
+        `[0:a]volume=${vidVol}[a0];[1:a]volume=${bgmVol}[a1];[a0][a1]amix=inputs=2:duration=first:dropout_transition=2[aout]`,
+        '-map', '0:v',
+        '-map', '[aout]',
+        '-c:v', 'copy',
+        '-c:a', 'aac',
+        '-shortest'
+      );
+    }
+
+    args.push('-threads', '2', tempOutputFile);
+
+    const proc = spawn('ffmpeg', args);
+    let stderr = '';
+    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    proc.on('close', (code) => {
+      if (code === 0) {
+        if (isTempOutput) {
+          try {
+            const resBuf = fs.readFileSync(tempOutputFile);
+            cleanup();
+            resolve(resBuf);
+          } catch (err) {
+            cleanup();
+            reject(err);
+          }
+        } else {
+          cleanup();
+          resolve(tempOutputFile);
+        }
+      } else {
+        cleanup();
+        reject(new Error(`FFmpeg mixAudioVideo failed: ${stderr.slice(-300)}`));
+      }
+    });
+    proc.on('error', (err) => {
+      cleanup();
+      reject(err);
+    });
+  });
+}
+
+export async function mixAudios(inputs, options = {}, outputPath = null) {
+  return new Promise((resolve, reject) => {
+    let tempFiles = [];
+    let filePaths = [];
+    const tmpDir = fs.existsSync('./toolkit/db') ? path.resolve('./toolkit/db') : os.tmpdir();
+
+    inputs.forEach((input) => {
+      if (Buffer.isBuffer(input)) {
+        let tmp = path.resolve(tmpDir, `mix_a_in_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp3`);
+        fs.writeFileSync(tmp, input);
+        tempFiles.push(tmp);
+        filePaths.push(tmp);
+      } else if (typeof input === 'string') {
+        filePaths.push(path.resolve(input));
+      }
+    });
+
+    if (filePaths.length < 2) {
+      tempFiles.forEach((f) => { try { fs.unlinkSync(f); } catch (e) {} });
+      return reject(new Error('Minimal 2 audio inputs untuk mixAudios'));
+    }
+
+    let isTempOutput = false;
+    let tempOutputFile = outputPath;
+    if (!tempOutputFile) {
+      tempOutputFile = path.resolve(tmpDir, `mix_aa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp3`);
+      isTempOutput = true;
+    }
+
+    const cleanup = () => {
+      tempFiles.forEach((f) => {
+        if (fs.existsSync(f)) {
+          try { fs.unlinkSync(f); } catch (e) {}
+        }
+      });
+      if (isTempOutput && tempOutputFile && fs.existsSync(tempOutputFile)) {
+        try { fs.unlinkSync(tempOutputFile); } catch (e) {}
+      }
+    };
+
+    let args = ['-y'];
+    filePaths.forEach((fp) => {
+      args.push('-i', fp);
+    });
+
+    const volumes = Array.isArray(options.volumes) ? options.volumes : [];
+    const dur = options.duration || 'longest';
+
+    let filterParts = [];
+    let mixInputs = [];
+    filePaths.forEach((_, idx) => {
+      const vol = typeof volumes[idx] === 'number' ? volumes[idx] : 1.0;
+      filterParts.push(`[${idx}:a]volume=${vol}[a${idx}]`);
+      mixInputs.push(`[a${idx}]`);
+    });
+
+    filterParts.push(`${mixInputs.join('')}amix=inputs=${filePaths.length}:duration=${dur}:dropout_transition=2[aout]`);
+
+    args.push(
+      '-filter_complex',
+      filterParts.join(';'),
+      '-map', '[aout]',
+      '-c:a', 'libmp3lame',
+      '-b:a', '192k',
+      '-threads', '2',
+      tempOutputFile
+    );
+
+    const proc = spawn('ffmpeg', args);
+    let stderr = '';
+    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    proc.on('close', (code) => {
+      if (code === 0) {
+        if (isTempOutput) {
+          try {
+            const resBuf = fs.readFileSync(tempOutputFile);
+            cleanup();
+            resolve(resBuf);
+          } catch (err) {
+            cleanup();
+            reject(err);
+          }
+        } else {
+          cleanup();
+          resolve(tempOutputFile);
+        }
+      } else {
+        cleanup();
+        reject(new Error(`FFmpeg mixAudios failed: ${stderr.slice(-300)}`));
+      }
+    });
+    proc.on('error', (err) => {
+      cleanup();
+      reject(err);
+    });
   });
 }
 

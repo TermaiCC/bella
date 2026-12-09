@@ -203,6 +203,25 @@ export default async function In({ cht, Exp, store, is, ev, chatDb, sewaDb }) {
       usr_babygenerator.messages_id.includes(cht.quoted.stanzaId) &&
       !cht.cmd;
 
+    let usr_capcut = memories.getItem(usr, 'capcut') || memories.getItem(sender, 'capcut');
+    let isCapCut =
+      usr_capcut &&
+      (
+        (cht.quoted && usr_capcut.messages_id?.includes(cht.quoted.stanzaId)) ||
+        (!is.group && (is.image || ['y', 'ya', 'done', 'lanjut', 'gas', 'ok', 'mulai', 'render', 'cancel', 'batal'].includes((cht.msg || '').trim().toLowerCase())))
+      ) &&
+      !cht.cmd;
+
+    let usr_grid = memories.getItem(usr, 'grid') || memories.getItem(sender, 'grid');
+    let isGrid =
+      usr_grid &&
+      (
+        (cht.quoted && usr_grid.messages_id?.includes(cht.quoted.stanzaId)) ||
+        (!is.group && (is.image || ['y', 'ya', 'done', 'lanjut', 'gas', 'ok', 'mulai', 'gabung', 'cancel', 'batal'].includes((cht.msg || '').trim().toLowerCase()))) ||
+        (is.group && cht.quoted && (is.image || ['y', 'ya', 'done', 'lanjut', 'gas', 'ok', 'mulai', 'gabung', 'cancel', 'batal'].includes((cht.msg || '').trim().toLowerCase())))
+      ) &&
+      !cht.cmd;
+
     let isTagAfk =
       cht.mention?.length > 0 &&
       (cht.quoted ? true : cht.msg.includes('@')) &&
@@ -689,10 +708,10 @@ export default async function In({ cht, Exp, store, is, ev, chatDb, sewaDb }) {
               commands: [
                 {
                   description:
-                    'Jika perlu atau kamu sedang ingin membalas dengan suara',
+                    'Jika pengguna meminta voice note (VN), meminta pesan suara, meminta dibisikkan/dinyanyikan, membicarakan VN/suara, atau jika kamu ingin merespon dalam bentuk suara/VN',
                   output: {
                     cmd: 'voice',
-                    msg: `Pesan di sini. Gunakan gaya bicara ${botnickname} yang menarik dan realistis, lengkap dengan tanda baca yang tepat agar terdengar hidup saat diucapkan.`,
+                    msg: `Pesan suara di sini. Gunakan gaya bicara ${botnickname} yang ekspresif, hidup, dan penuh perasaan. HANYA PADA PERINTAH VOICE INI, sisipkan tag ekspresi intonasi emosi suara dalam kurung siku [...] persis sebelum kalimat/frasa yang pas. Pilihan tag resmi: [happy], [excited], [cheerful], [laugh], [laughing], [chuckle], [giggle], [giggling], [smug], [teasing], [whispering], [whisper], [soft], [gentle], [shy], [flustered], [affectionate], [pout], [pouting], [sigh], [sighing], [groan], [groaning], [scoff], [irritated], [angry], [annoyed], [gasp], [gasping], [stammer], [hesitant], [confused], [yawn], [yawning], [sleepy], [sad], [melancholy], [sniffling], [sob], [crying], [pant], [panting], [emphasis], [pause], [short pause], [fast], [slow], [loud], [screaming]. Contoh: "[giggle] Ih kamu lucu banget... [short pause] [soft] jangan lupa istirahat ya sayang [whisper] mimpi indah ya~"`,
                   },
                 },
               ],
@@ -801,6 +820,16 @@ export default async function In({ cht, Exp, store, is, ev, chatDb, sewaDb }) {
       case isBabyGen:
         delete cht.q;
         ev.emit('babygenerator');
+        break;
+
+      case isCapCut:
+        delete cht.q;
+        ev.emit('capcut');
+        break;
+
+      case isGrid:
+        delete cht.q;
+        ev.emit('grid');
         break;
 
       case isConfess:
@@ -960,10 +989,11 @@ export default async function In({ cht, Exp, store, is, ev, chatDb, sewaDb }) {
               skills: ['sticker'],
               commands: [
                 {
-                  description: 'Jika perlu direspon dengan suara',
+                  description:
+                    'Jika pengguna meminta voice note (VN), meminta pesan suara, meminta dibisikkan/dinyanyikan, membicarakan VN/suara, atau jika kamu ingin merespon dalam bentuk suara/VN',
                   output: {
                     cmd: 'voice',
-                    msg: `Pesan di sini. Gunakan gaya bicara ${botnickname} yang menarik dan realistis, lengkap dengan tanda baca yang tepat agar terdengar hidup saat diucapkan.`,
+                    msg: `Pesan suara di sini. Gunakan gaya bicara ${botnickname} yang ekspresif, hidup, dan penuh perasaan. HANYA PADA PERINTAH VOICE INI, sisipkan tag ekspresi intonasi emosi suara dalam kurung siku [...] persis sebelum kalimat/frasa yang pas. Pilihan tag resmi: [happy], [excited], [cheerful], [laugh], [laughing], [chuckle], [giggle], [giggling], [smug], [teasing], [whispering], [whisper], [soft], [gentle], [shy], [flustered], [affectionate], [pout], [pouting], [sigh], [sighing], [groan], [groaning], [scoff], [irritated], [angry], [annoyed], [gasp], [gasping], [stammer], [hesitant], [confused], [yawn], [yawning], [sleepy], [sad], [melancholy], [sniffling], [sob], [crying], [pant], [panting], [emphasis], [pause], [short pause], [fast], [slow], [loud], [screaming]. Contoh: "[giggle] Ih kamu lucu banget... [short pause] [soft] jangan lupa istirahat ya sayang [whisper] mimpi indah ya~"`,
                   },
                 },
                 {
@@ -976,11 +1006,11 @@ export default async function In({ cht, Exp, store, is, ev, chatDb, sewaDb }) {
                 },
                 {
                   description:
-                    'Jika dalam pesan ada link tiktok.com dan lalu diminta untuk mendownloadnya',
+                    'Jika dalam pesan ada link tiktok.com atau tt.site dan lalu diminta untuk mendownloadnya',
                   output: {
                     cmd: 'tiktok',
                     cfg: {
-                      url: 'isi link tiktok yang ada dalam pesan',
+                      url: 'isi link tiktok atau tt.site yang ada dalam pesan',
                     },
                   },
                 },
@@ -1382,6 +1412,9 @@ export default async function In({ cht, Exp, store, is, ev, chatDb, sewaDb }) {
               }
             }
             if (config?.cmd !== 'voice' && !noreply) {
+              if (config?.msg && typeof config.msg === 'string') {
+                config.msg = config.msg.replace(/\[[a-zA-Z\u00C0-\u024F\s_-]{1,30}\]/g, '').replace(/\s{2,}/g, ' ').trim();
+              }
               const method =
                 cfg.editmsg && config?.energyreply ? 'edit' : 'reply';
 

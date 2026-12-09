@@ -370,6 +370,69 @@ Data.infos.group = {
 
   nallowPlayGame: `Bermain game tidak diizinkan disini!\n_Untuk mengizinkan bisa dengan mengetik *.on playgame* (hanya boleh dilakukan oleh admin/owner)_`,
 
+  warn: {
+    guide: `⚠️ *PANDUAN MODERASI PERINGATAN (WARN)*
+
+\`PENGGUNAAN:\`
+• *.warn <@user/reply> [alasan/tipe]*
+  > Tambah 1 poin peringatan ke user
+• *.warn add <@user/reply> [jumlah] [tipe]*
+  > Tambah poin peringatan kustom
+• *.warn del <@user/reply> [jumlah] [tipe]*
+  > Kurangi poin peringatan user
+• *.warn reset <@user/reply> [tipe]*
+  > Reset peringatan user (semua / spesifik tipe)
+• *.warn resetall*
+  > Hapus semua catatan peringatan member grup
+• *.warn check <@user/reply>*
+  > Cek rincian status peringatan aktif user
+• *.warn list*
+  > Tampilkan daftar member yang memiliki peringatan
+
+\`TIPE PERINGATAN TERSEDIA:\`
+• antilink, antitoxic, antispam, antibot, antich, antimedia, antitagall, manual`,
+
+    added: (sender, current, max, type, reason) =>
+      `⚠️ *PERINGATAN DIBERIKAN!* [${current}/${max}]\n\n• *User:* @${sender.split('@')[0]}\n• *Tipe:* ${type.toUpperCase()}${reason ? `\n• *Alasan:* ${reason}` : ''}\n• *Total Peringatan:* ${current} dari ${max}\n\n_Peringatan mencapai batas maksimal (${max}) akan otomatis dikeluarkan dari grup!_`,
+
+    kicked: (sender, max, type) =>
+      `🚫 *BATAS PERINGATAN TERCAPAI!*\n\n@${sender.split('@')[0]} telah mencapai ${max} kali peringatan (${type.toUpperCase()}) dan dikeluarkan dari grup.`,
+
+    decreased: (sender, current, max, type) =>
+      `✅ *PERINGATAN DIKURANGI*\n\n• *User:* @${sender.split('@')[0]}\n• *Tipe:* ${type.toUpperCase()}\n• *Sisa Peringatan:* ${current} dari ${max}`,
+
+    removed: (sender, type) =>
+      `✅ *PERINGATAN DIHAPUS*\n\nPeringatan tipe *${type.toUpperCase()}* untuk @${sender.split('@')[0]} telah bersih (0 poin).`,
+
+    resetUser: (sender, type) =>
+      `🔄 *PERINGATAN DI-RESET*\n\nSeluruh catatan peringatan ${type ? `tipe *${type.toUpperCase()}* ` : ''}untuk @${sender.split('@')[0]} telah berhasil di-reset.`,
+
+    resetAll: `🔄 *RESET SEMUA PERINGATAN*\n\nSeluruh catatan peringatan member di grup ini telah berhasil dibersihkan.`,
+
+    checkStatus: (sender, items) => {
+      let list = items
+        .map((w) => `  └ ⚠️ *${w.type.toUpperCase()}:* ${w.value}/${w.max} warn _(Reset: ${w.expiry})_`)
+        .join('\n');
+      return `📋 *STATUS PERINGATAN ANGGOTA*\n\n• *User:* @${sender.split('@')[0]}\n\n${list}`;
+    },
+
+    checkClean: (sender) =>
+      `🟢 *USER BERSIH*\n\n@${sender.split('@')[0]} tidak memiliki catatan peringatan aktif di grup ini.`,
+
+    listWarn: (members) => {
+      let list = members
+        .map((m, i) => `*${i + 1}.* @${m.sender.split('@')[0]}\n${m.details}`)
+        .join('\n\n');
+      return `📋 *DAFTAR PERINGATAN MEMBER GRUP*\n\n${list}`;
+    },
+
+    listEmpty: `🟢 *GRUP BERSIH*\n\nTidak ada member yang memiliki status peringatan aktif di grup ini.`,
+
+    noTarget: `⚠️ *Target tidak ditemukan! Tag atau reply pesan member yang ingin diproses.*`,
+    cannotWarnBot: `⚠️ *Bot tidak dapat diberi peringatan!*`,
+    cannotWarnAdmin: `⚠️ *Tidak dapat memberi peringatan kepada sesama Admin grup!*`,
+  },
+
   absen: {
     guide: `📋 *PANDUAN FITUR ABSEN GROUP*
 
@@ -942,6 +1005,13 @@ Data.infos.owner = {
       footer: 'Ketik y untuk melanjutkan atau n untuk membatalkan',
     };
   },
+  updateAskBackup: {
+    body: `*[ 📦 ] KONFIRMASI BACKUP SEBELUM UPDATE*\n\nApakah Anda ingin mem-backup seluruh berkas bot terlebih dahulu sebelum menerapkan pembaruan?\n\n• *y (Ya)*: Buat file backup (.tar.gz) dan kirim ke chat, lalu lanjutkan update.\n• *n (Tidak)*: Langsung terapkan update tanpa backup.\n• *batal*: Batalkan proses update.`,
+    footer: 'Ketik y untuk backup & update, n untuk langsung update, atau batal',
+  },
+  updateBackupStart: '⏳ *Membuat berkas cadangan bot (backup.tar.gz)...*',
+  updateBackupSuccess: '✅ *Berkas cadangan berhasil dibuat dan dikirim.* Melanjutkan proses update...',
+  updateBackupFailed: '⚠️ *Gagal membuat cadangan:* <err>\nMelanjutkan proses update...',
   updateCancelled: '❌ *Update dibatalkan.*',
   updateExpired: '⏱️ *Sesi update telah kadaluwarsa.*',
   updateSuccess: 'Success ✅',
@@ -1121,8 +1191,30 @@ Sistem tiket terhubung langsung ke tim pengembang Termai secara real-time via We
     footer: 'Notifikasi balasan developer akan dikirim otomatis ke chat ini',
   },
   ticketSending: '⏳ *Mengirim tiket ke server pengembang Termai...*',
-  ticketSuccess: (id, category, subject) =>
-    `✅ *TIKET BERHASIL DIBUAT*\n\n• *ID Tiket:* *#${id}*\n• *Kategori:* ${category?.toUpperCase()}\n• *Subjek:* ${subject}\n\n_Laporan telah diteruskan ke tim pengembang pusat. Anda akan menerima notifikasi otomatis ketika status tiket diperbarui._`,
+  ticketSuccess: (id, category, subject, devStatus) => {
+    let statusText = '🟢 Online (Siap Merespon)';
+    if (devStatus?.status === 'busy') {
+      statusText = '🟡 Sedang Sibuk (Antrean Padat)';
+    } else if (devStatus?.status === 'away') {
+      statusText = '🔴 Away (Di Luar Jam Operasional)';
+    } else if (devStatus?.status === 'maintenance') {
+      statusText = '🟣 Maintenance (Fokus Update)';
+    }
+
+    let est = devStatus?.estimatedTime || '± 15 menit';
+    let notice = devStatus?.notice ? `\n• *Catatan Tim:* _"${devStatus.notice}"_` : '';
+
+    return (
+      `✅ *TIKET BERHASIL DIBUAT*\n\n` +
+      `• *ID Tiket:* *#${id}*\n` +
+      `• *Kategori:* ${category?.toUpperCase()}\n` +
+      `• *Subjek:* ${subject}\n` +
+      `• *Ketersediaan Dev:* ${statusText}\n` +
+      `• *Estimasi Respon:* ${est}` +
+      notice +
+      `\n\n_Laporan telah diteruskan ke tim pengembang pusat. Anda akan menerima notifikasi otomatis ketika status tiket diperbarui._`
+    );
+  },
   ticketFailed: (reason) => `❌ *Gagal memproses tiket:* ${reason}`,
   ticketListEmpty: '📭 *Belum ada tiket bantuan yang tercatat.*',
   ticketList: (items) => {
@@ -1820,6 +1912,83 @@ Data.infos.tools = {
 
 _Cara penggunaan: #enhance phox4_
 `,
+  grid: {
+    help: `📸 *FOTO GRID*\n\nGabungkan beberapa foto menjadi satu grid gambar dengan ukuran dan rasio asli masing-masing foto.\n\n• *Cara Penggunaan:*\n> Kirim foto dengan caption *.grid* atau balas (reply) foto dengan *.grid*\n> Kirim foto berikutnya atau balas foto lain dengan *.grid*\n> Balas *\`y\`* jika sudah selesai untuk menggabungkan foto\n> Balas *\`batal\`* untuk membatalkan sesi`,
+    added: (count) => `📸 *Foto Ditambahkan!* (Foto ke-${count})\n\n• *Total Terkumpul:* ${count} Foto\n\n> 💡 *Kirim foto berikutnya atau balas foto lain dengan .grid.*\n> 💡 *Balas pesan ini dengan \`y\` untuk menggabungkan, atau balas \`batal\` untuk membatalkan!*`,
+    needMore: `⚠️ *Minimal 2 foto diperlukan untuk membuat grid foto.*\n\n> Silakan kirim minimal 1 foto lagi atau balas foto lain dengan *.grid*!`,
+    processing: (count) => `⏳ *Sedang menggabungkan ${count} foto menjadi grid...*\n> Mempertahankan rasio dan ukuran asli gambar`,
+    success: (count, width, height) => `✅ *GRID FOTO BERHASIL DIBUAT*\n\n• *Jumlah Foto:* ${count} Foto\n• *Dimensi Canvas:* ${width} × ${height} px\n• *Rasio:* Asli masing-masing gambar`,
+    cancelled: `🗑️ Sesi grid foto berhasil dibatalkan.`,
+    noSession: `⚠️ Tidak ada sesi grid foto aktif yang sedang berjalan.`,
+    maxLimit: (max) => `⚠️ Maksimal ${max} foto yang dapat digabungkan dalam satu grid. Silakan balas \`y\` untuk menggabungkan.`,
+    failed: (err) => `❌ Gagal menggabungkan foto: ${err}`,
+  },
+  trackfoto: {
+    help: (prefix, command) =>
+      `📸 *PHOTO TRACKER & EXIF ANALYZER* 📸\n\n` +
+      `📌 *Cara Penggunaan:*\n` +
+      `1. *Reply Foto/Dokumen:* Balas gambar/foto dengan caption *${prefix + command}*\n` +
+      `2. *Kirim Langsung:* Kirim foto dengan caption *${prefix + command}*\n` +
+      `3. *Via URL:* Ketik *${prefix + command} <URL Foto>*\n\n` +
+      `💡 *Catatan:* Untuk hasil paling akurat, kirimkan foto asli sebagai *Dokumen (Document)* tanpa kompresi WhatsApp agar metadata EXIF & GPS tidak terhapus.`,
+    wait: '🔍 _Sedang mengunduh dan menganalisis metadata EXIF foto..._',
+    badDecrypt: (prefix, command) =>
+      `❌ *Gagal Mengunduh Foto: Kunci Enkripsi Kedaluwarsa (Bad Decrypt)*\n\n` +
+      `WhatsApp tidak dapat mendekripsi file foto ini. Penyebab umumnya:\n` +
+      `1. *Media Kedaluwarsa:* Foto yang di-reply dikirim sudah cukup lama atau merupakan pesan terusan (forward), sehingga kunci/token unduhan dari server WhatsApp telah kedaluwarsa.\n` +
+      `2. *Sesi Quote Tidak Lengkap:* WhatsApp tidak menyertakan kunci dekripsi penuh pada balasan pesan.\n\n` +
+      `💡 *Solusi:*\n` +
+      `• Kirim foto secara langsung dengan caption *${prefix + command}* (bukan mereply foto lama).\n` +
+      `• Kirim ulang fotonya sebagai file *Dokumen* tanpa kompresi.\n` +
+      `• Atau gunakan tautan/URL foto: *${prefix + command} <URL Foto>*`,
+    downloadFailed: (err) => `❌ *Gagal mengunduh gambar:* ${err}`,
+    noBuffer: '❌ *Gagal mengunduh data gambar!* Pastikan file atau tautan valid.',
+    parseFailed: (err) => `❌ *Gagal mengekstrak EXIF:* ${err}`,
+    noMeta:
+      `⚠️ *METADATA TIDAK DITEMUKAN!*\n\n` +
+      `Gambar ini tidak memiliki informasi EXIF/Metadata.\n\n` +
+      `*Penyebab Umum:*\n` +
+      `• Foto dikirim lewat WhatsApp sebagai foto biasa (WhatsApp secara otomatis menghapus EXIF demi privasi).\n` +
+      `• Foto merupakan tangkapan layar (screenshot).\n` +
+      `• Metadata telah dibersihkan oleh aplikasi pengedit foto / media sosial.\n\n` +
+      `💡 *Solusi:* Minta pengirim mengirimkan foto dalam format *Dokumen* agar data asli tetap utuh.`,
+    result: (data) => {
+      let report = `🛰️ *HASIL TRACKING METADATA FOTO* 🛰️\n`;
+      report += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+      report += `📱 *INFORMASI PERANGKAT*\n`;
+      report += `• *Pabrikan :* ${data.make}\n`;
+      report += `• *Model HP :* ${data.model}\n`;
+      report += `• *Software :* ${data.software}\n`;
+      report += `• *Lensa :* ${data.lens}\n\n`;
+
+      report += `📸 *PARAMETER KAMERA*\n`;
+      report += `• *Resolusi :* ${data.width} x ${data.height}\n`;
+      report += `• *Aperture :* ${data.fNumber}\n`;
+      report += `• *Focal Length :* ${data.focalLength} (35mm: ${data.focalLength35})\n`;
+      report += `• *ISO :* ${data.iso}\n`;
+      report += `• *Shutter Speed :* ${data.exposureTime}\n\n`;
+
+      report += `🕒 *WAKTU PENGAMBILAN*\n`;
+      report += `• *Waktu Asli :* ${data.formattedDate}\n\n`;
+
+      report += `📍 *LOKASI & GPS*\n`;
+      if (data.hasGps) {
+        report += `• *Status :* ✅ Koordinat Ditemukan\n`;
+        report += `• *Latitude :* ${data.lat} (${data.latDms})\n`;
+        report += `• *Longitude :* ${data.lon} (${data.lonDms})\n`;
+        report += `• *Ketinggian :* ${data.altitude}\n`;
+        report += `• *Alamat :* ${data.addressText}\n\n`;
+        report += `🔗 *Google Maps:*\n${data.mapsUrl}\n`;
+      } else {
+        report += `• *Status :* ❌ Tidak Ada Tag GPS\n`;
+        report += `_(Foto memiliki EXIF kamera tetapi fitur geotagging/GPS dinonaktifkan saat memotret)_\n`;
+      }
+
+      report += `\n━━━━━━━━━━━━━━━━━━━━━`;
+      return report;
+    },
+  },
 };
 
 /*
@@ -2077,9 +2246,41 @@ Memisahkan vokal & instrumen lalu menyusunnya ke kanal stereo telinga kiri & kan
   merge: {
     wait: '⏳ *Sedang menggabungkan media...*\n> Mohon tunggu sebentar ya.',
     failed: '❌ Gagal menggabungkan media. Pastikan format media valid dan kompatibel.',
-    noMedia: 'Balas atau kirim video/audio dengan perintah *.merge*',
-    promptNext: (type) => `📥 *${type === 'video' ? 'VIDEO' : 'AUDIO'} PERTAMA TERSIMPAN*\n\n> Balas (reply) pesan ini dengan ${type === 'video' ? 'video' : 'audio'} berikutnya untuk menggabungkan!`,
-    videoFooter: '- Balas video ini dengan video lain untuk menggabungkan lagi!',
-    audioFooter: '- Balas audio ini dengan audio lain untuk menggabungkan lagi!',
+    noMedia: 'Balas atau kirim video/audio/gambar dengan perintah *.merge*',
+    promptNext: (type) => `📥 *${type === 'video' ? 'VIDEO' : type === 'audio' ? 'AUDIO' : 'GAMBAR'} PERTAMA TERSIMPAN*\n\n> Balas (reply) pesan ini dengan media berikutnya (video/audio/gambar) untuk menggabungkan!`,
+    videoFooter: '- Balas video ini dengan media lain untuk menggabungkan lagi!',
+    audioFooter: '- Balas audio ini dengan media lain untuk menggabungkan lagi!',
   },
+  mix: {
+    wait: '⏳ *Sedang me-mix media...*\n> Mohon tunggu sebentar ya.',
+    failed: '❌ Gagal me-mix media. Pastikan format media valid dan kompatibel.',
+    noMedia: 'Balas atau kirim media (video/audio/gambar) dengan perintah *.mix*',
+    promptNext: (type) => `📥 *${type === 'video' ? 'VIDEO' : type === 'audio' ? 'AUDIO' : 'GAMBAR'} PERTAMA TERSIMPAN*\n\n> Balas (reply) pesan ini dengan media kedua untuk di-mix!\n\n💡 *Pilihan .mix:*\n• *Video + Audio*: mix musik/suara latar ke video\n  > Opsi: \`.mix ganti\` (ganti audio video asli)\n  > Opsi: \`.mix 0.3\` (atur volume musik latar)\n• *Gambar + Audio*: membuat video dari gambar & suara\n• *Audio + Audio*: mix 2 lagu/rekaman berbunyi bersamaan`,
+    videoFooter: '- Balas video ini dengan media lain untuk di-mix lagi!',
+    audioFooter: '- Balas audio ini dengan media lain untuk di-mix lagi!',
+  },
+};
+
+Data.infos.rich = {
+  htmlHelp: (prefix = '.') => `🌐 *PANDUAN HTML CARD BUBBLE* 🌐\n\nKirim link halaman HTML, kode HTML, atau judul lagu untuk ditampilkan langsung di dalam gelembung chat (bubble chat) WhatsApp.\n\n• *${prefix}richhtml <url>*\n> Render halaman HTML interaktif di bubble chat\n\n• *${prefix}richhtml <kode_html>*\n> Render kode HTML murni di bubble chat\n\n• *${prefix}spotifylive [judul/kode_room]*\n> Buka pemutar musik Spotify Live & Dengerin Bareng di bubble chat\n\n*Contoh:*\n> ${prefix}spotifylive blue yung kai\n> ${prefix}spotifylive ABCD\n> ${prefix}richhtml https://c.termai.cc/t184/uyEz6b1.html?q=Komang&key=Bell409`,
+  htmlInvalidUrl: '⚠️ *URL atau kode HTML tidak valid!*\n> Masukkan URL berawalan http:// atau https://, atau masukkan kode HTML langsung.',
+  htmlFailedFetch: '❌ Gagal memuat konten HTML dari URL tersebut!',
+  spotifyHelp: (prefix = '.') => `🎵 *SPOTIFY LIVE & DENGERIN BARENG* 🎵\n\nDengarkan musik favorit langsung di dalam bubble chat WhatsApp dengan audio streaming jernih, lirik realtime tersinkronisasi, dan fitur Dengerin Bareng bersama teman!\n\n📻 *FITUR UTAMA*\n• *Streaming Cepat:* Pemutaran audio langsung via WebSocket tanpa download manual\n• *Lirik Realtime:* Teks lirik lagu tersinkronisasi otomatis dengan ketukan to seek\n• *Dengerin Bareng:* Sinkronisasi lagu, status play/pause, dan durasi bersama teman secara realtime\n\n📱 *PANDUAN PENGGUNAAN*\n• *${prefix}spotifylive <judul lagu>*\n> Buka pemutar musik dan cari lagu secara instan (Mode Solo)\n> _Contoh: ${prefix}spotifylive Komang Raim Laode_\n\n• *${prefix}spotifylive create*\n> Buat room Dengerin Bareng baru dan dapatkan kode room 4 karakter\n\n• *${prefix}spotifylive join <kode_room>*\n> Masuk ke room temanmu untuk mendengarkan musik bersama\n> _Contoh: ${prefix}spotifylive join A1B2_\n\n• *${prefix}spotifylive <kode_room>*\n> Langsung gabung cepat dengan mengetik 4 karakter kode room\n> _Contoh: ${prefix}spotifylive A1B2_`,
+  roomCreated: (code, host, prefix = '.') => `📻 *ROOM DENGERIN BARENG DIBUAT*\n\n• *Kode Room:* \`${code}\`\n• *Host:* ${host}\n• *Status:* Aktif ⚡\n\n> Bagikan kode di atas ke teman atau grup!\n> Teman kamu dapat bergabung dengan mengetik:\n> • *${prefix}spotifylive join ${code}*\n> atau langsung: *${prefix}spotifylive ${code}*`,
+};
+
+Data.infos.tts = {
+  voicePrompt: 'Harap sertakan teks untuk diucapkan!',
+  voiceList: (voices) =>
+    `List voice models:\n${(voices || []).map((v) => `- ${v}`).join('\n')}\n\nContoh: _.elevenlabs jokowi|halo_ atau _.jokowi halo_`,
+  voiceNotFound: (msg, voices) =>
+    `❗ *${msg || 'Voice model tidak tersedia'}*\n\nList voice models:\n${(voices || []).map((v) => `- ${v}`).join('\n')}\n\nContoh: _.elevenlabs jokowi|halo_ atau _.jokowi halo_`,
+  apiLimit: (status, msg) => ({
+    body: `❗ *API RESPONSE STATUS: ${status}*\n\n${msg}`,
+    footer: `Harap Beli/Gunakan plan yang lebih tinggi untuk mendapatkan batas penggunaan yang lebih besar di https://termai.cc#pricing\nCek waktu reset dengan perintah: .cekapikey`,
+  }),
+  gttsList: (languages) =>
+    `List leanguage:\n${Object.keys(languages)
+      .map((a) => '- ' + a + ' [ ' + languages[a] + ' ]')
+      .join('\n')}\n\nContoh: _.gtts id|halo_`,
 };

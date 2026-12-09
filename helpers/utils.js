@@ -325,7 +325,7 @@ export default async function utils({ Exp, cht, is, store }) {
     cht.mention = await func.getMentions(cht);
 
     Exp.number = Exp?.user?.id?.split(':')[0] + from.sender;
-
+    Exp.lid = Exp?.user?.lid?.split(':')[0] + from.sender;
     Exp.apiKey = is?.jadibot
       ? Data.jadibot?.[is.jadibotId]?.apikey ||
         (Data.preferencesBot?.[Exp?.user?.id?.split(':')[0]] ?? {}).apikey ||
@@ -391,10 +391,8 @@ export default async function utils({ Exp, cht, is, store }) {
 
     let url = cht?.msg ? func.parseLink(cht?.msg) : [];
 
-    is.baileys =
-      /^(3EB|BAE5|BELL409|Laurine|B1E)/.test(cht.key.id) &&
-      !(is.owner || is.coowner);
-    is.botMention = cht?.mention?.includes(Exp.number);
+    is.baileys = /^(3EB|BAE5|BELL409|Laurine|B1E)/.test(cht.key.id);
+    is.botMention = cht?.mention?.some(a => [Exp.number, Exp.lid].some(v => a.split('@')[0] === v.split('@')[0])) ?? false
     is.cmd = cht.cmd;
     is.sticker = cht.type === 'sticker';
     is.audio = cht.type === 'audio';
@@ -563,6 +561,8 @@ export default async function utils({ Exp, cht, is, store }) {
       !is.owner &&
       !is.coowner &&
       !is.me;
+
+    if (is.baileys && !is.antibot) return 'SKIP';
 
     if (
       groupDb?.antispam &&

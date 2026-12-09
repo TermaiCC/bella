@@ -3,7 +3,7 @@ let exif = await (fol[0] + 'exif.js').r();
 let { convert } = exif;
 
 const { tmpFiles } = await (fol[0] + 'tmpfiles.js').r();
-const { processMedia, burikVideo, process16D, concatVideos, concatAudios } = await './toolkit/ffmpeg.js'.r();
+const { processMedia, burikVideo, process16D, concatVideos, concatAudios, imageWithAudio, mixAudioVideo, mixAudios } = await './toolkit/ffmpeg.js'.r();
 const fs = await 'fs'.import();
 const path = await 'path'.import();
 
@@ -40,6 +40,7 @@ function normalizeArgs(args) {
 export default async function on({ cht, Exp, store, ev, is }) {
   const { id, sender } = cht;
   const { func } = Exp;
+  const { archiveMemories: memories } = func;
   let infos = Data.infos;
 
   if (!cfg.menu.tags.converter) cfg.menu.tags.converter = '*<🔀 Converter>*';
@@ -814,11 +815,22 @@ Contoh: .echo 0.8 0.9 1000 0.3`,
     },
     async ({ args }) => {
       let _key = keys[sender];
-      let hasCurrentMedia = Boolean(cht?.video || cht?.audio || (cht?.msg && (cht.msg.videoMessage || cht.msg.audioMessage)));
-      let hasQuotedMedia = Boolean(cht?.quoted?.video || cht?.quoted?.audio || (cht?.quoted?.msg && (cht.quoted.msg.videoMessage || cht.quoted.msg.audioMessage)));
+      Data.pendingMerge ??= {};
 
-      if (!hasCurrentMedia && !hasQuotedMedia) {
-        return cht.reply(infos.converter?.merge?.noMedia || 'Balas atau kirim video/audio dengan perintah *.merge*');
+      let isCurrentImg = Boolean(cht?.image || (cht?.msg && cht.msg.imageMessage));
+      let isCurrentVid = Boolean(cht?.video || (cht?.msg && cht.msg.videoMessage));
+      let isCurrentAud = Boolean(cht?.audio || (cht?.msg && cht.msg.audioMessage));
+      let hasCurrentMedia = isCurrentImg || isCurrentVid || isCurrentAud;
+
+      let isQuotedImg = Boolean(cht?.quoted?.image || (cht?.quoted?.msg && cht.quoted.msg.imageMessage));
+      let isQuotedVid = Boolean(cht?.quoted?.video || (cht?.quoted?.msg && cht.quoted.msg.videoMessage));
+      let isQuotedAud = Boolean(cht?.quoted?.audio || (cht?.quoted?.msg && cht.quoted.msg.audioMessage));
+      let hasQuotedMedia = isQuotedImg || isQuotedVid || isQuotedAud;
+
+      let hasPending = Boolean(Data.pendingMerge[sender] && Data.pendingMerge[sender].exp > Date.now());
+
+      if (!hasCurrentMedia && !hasQuotedMedia && !hasPending) {
+        return cht.reply(infos.converter?.merge?.noMedia || 'Balas atau kirim video/audio/gambar dengan perintah *.merge*');
       }
 
       let currentBuf = null;
@@ -829,35 +841,58 @@ Contoh: .echo 0.8 0.9 1000 0.3`,
       try {
         if (hasCurrentMedia) {
           currentBuf = await cht.download().catch(() => null);
-          currentType = cht.video || cht.msg?.videoMessage ? 'video' : 'audio';
+          currentType = isCurrentVid ? 'video' : isCurrentAud ? 'audio' : isCurrentImg ? 'image' : null;
         }
         if (hasQuotedMedia) {
           quotedBuf = await cht.quoted.download().catch(() => null);
-          quotedType = cht.quoted.video || cht.quoted.msg?.videoMessage ? 'video' : 'audio';
+          quotedType = isQuotedVid ? 'video' : isQuotedAud ? 'audio' : isQuotedImg ? 'image' : null;
+        }
+
+        if ((!quotedBuf || !currentBuf) && hasPending) {
+          let singleBuf = currentBuf || quotedBuf;
+          let singleType = currentType || quotedType;
+          if (singleBuf) {
+            quotedBuf = Data.pendingMerge[sender].buf;
+            quotedType = Data.pendingMerge[sender].type;
+            currentBuf = singleBuf;
+            currentType = singleType;
+            delete Data.pendingMerge[sender];
+          }
         }
 
         if (quotedBuf && currentBuf) {
-          let mediaType = quotedType === 'video' || currentType === 'video' ? 'video' : 'audio';
           await cht.edit(infos.converter?.merge?.wait || '⏳ *Sedang menggabungkan media...*', _key, true);
 
           let mergedBuf;
-          if (mediaType === 'video') {
-            mergedBuf = await concatVideos([quotedBuf, currentBuf]);
-          } else {
+          let outputType;
+
+          let isImgAndAud = (quotedType === 'image' && currentType === 'audio') || (quotedType === 'audio' && currentType === 'image');
+          let isBothAud = quotedType === 'audio' && currentType === 'audio';
+
+          if (isImgAndAud) {
+            let imgBuf = quotedType === 'image' ? quotedBuf : currentBuf;
+            let audBuf = quotedType === 'audio' ? quotedBuf : currentBuf;
+            mergedBuf = await imageWithAudio(imgBuf, audBuf);
+            outputType = 'video';
+          } else if (isBothAud) {
             mergedBuf = await concatAudios([quotedBuf, currentBuf]);
+            outputType = 'audio';
+          } else {
+            mergedBuf = await concatVideos([quotedBuf, currentBuf]);
+            outputType = 'video';
           }
 
           let caption = (args || cht.q || '').trim();
           let sentMsg;
 
-          if (mediaType === 'video') {
+          if (outputType === 'video') {
             sentMsg = await Exp.sendMessage(
               id,
               {
                 video: mergedBuf,
                 mimetype: 'video/mp4',
                 ...(caption ? { caption } : {}),
-                footer: infos.converter?.merge?.videoFooter || '- Balas video ini dengan video lain untuk menggabungkan lagi!',
+                footer: infos.converter?.merge?.videoFooter || '- Balas video ini dengan media lain untuk menggabungkan lagi!',
               },
               { quoted: cht }
             );
@@ -868,6 +903,7 @@ Contoh: .echo 0.8 0.9 1000 0.3`,
                 audio: mergedBuf,
                 mimetype: 'audio/mpeg',
                 ptt: false,
+                footer: infos.converter?.merge?.audioFooter || '- Balas audio ini dengan media lain untuk menggabungkan lagi!',
               },
               { quoted: cht }
             );
@@ -887,31 +923,19 @@ Contoh: .echo 0.8 0.9 1000 0.3`,
           return;
         }
 
-        if (quotedBuf && !currentBuf) {
-          let mediaType = quotedType;
-          let replyMsg = await cht.reply(
-            infos.converter?.merge?.promptNext?.(mediaType) ||
-              `📥 *${mediaType === 'video' ? 'VIDEO' : 'AUDIO'} PERTAMA TERSIMPAN*\n\n> Balas (reply) pesan ini dengan ${mediaType === 'video' ? 'video' : 'audio'} berikutnya untuk menggabungkan!`
-          );
+        let singleBuf = quotedBuf || currentBuf;
+        let singleType = quotedType || currentType;
 
-          if (replyMsg?.key?.id) {
-            let qCmds = memories.getItem(sender, 'quotedQuestionCmd') || {};
-            qCmds[replyMsg.key.id] = {
-              key: { id: replyMsg.key.id },
-              emit: 'merge',
-              exp: Date.now() + func.parseTimeString('15 menit'),
-              maxUse: 50,
-              accepts: [],
-            };
-            memories.setItem(sender, 'quotedQuestionCmd', qCmds);
-          }
-          return;
-        }
+        if (singleBuf) {
+          Data.pendingMerge[sender] = {
+            buf: singleBuf,
+            type: singleType,
+            exp: Date.now() + func.parseTimeString('15 menit'),
+          };
 
-        if (currentBuf && !quotedBuf) {
           let replyMsg = await cht.reply(
-            infos.converter?.merge?.promptNext?.(currentType) ||
-              `📥 *${currentType === 'video' ? 'VIDEO' : 'AUDIO'} PERTAMA TERSIMPAN*\n\n> Balas (reply) pesan ini dengan ${currentType === 'video' ? 'video' : 'audio'} berikutnya untuk menggabungkan!`
+            infos.converter?.merge?.promptNext?.(singleType) ||
+              `📥 *${singleType.toUpperCase()} PERTAMA TERSIMPAN*\n\n> Balas (reply) pesan ini dengan media berikutnya untuk menggabungkan!`
           );
 
           if (replyMsg?.key?.id) {
@@ -930,6 +954,174 @@ Contoh: .echo 0.8 0.9 1000 0.3`,
       } catch (err) {
         console.error('Merge error:', err);
         cht.reply(infos.converter?.merge?.failed || '❌ Gagal menggabungkan media. Pastikan format media valid dan kompatibel.');
+      }
+    }
+  );
+
+  ev.on(
+    {
+      cmd: ['mix', 'mixmedia', 'audiomix'],
+      listmenu: ['mix'],
+      tag: 'converter',
+      energy: 5,
+    },
+    async ({ args }) => {
+      let _key = keys[sender];
+      Data.pendingMix ??= {};
+
+      let isCurrentImg = Boolean(cht?.image || (cht?.msg && cht.msg.imageMessage));
+      let isCurrentVid = Boolean(cht?.video || (cht?.msg && cht.msg.videoMessage));
+      let isCurrentAud = Boolean(cht?.audio || (cht?.msg && cht.msg.audioMessage));
+      let hasCurrentMedia = isCurrentImg || isCurrentVid || isCurrentAud;
+
+      let isQuotedImg = Boolean(cht?.quoted?.image || (cht?.quoted?.msg && cht.quoted.msg.imageMessage));
+      let isQuotedVid = Boolean(cht?.quoted?.video || (cht?.quoted?.msg && cht.quoted.msg.videoMessage));
+      let isQuotedAud = Boolean(cht?.quoted?.audio || (cht?.quoted?.msg && cht.quoted.msg.audioMessage));
+      let hasQuotedMedia = isQuotedImg || isQuotedVid || isQuotedAud;
+
+      let hasPending = Boolean(Data.pendingMix[sender] && Data.pendingMix[sender].exp > Date.now());
+
+      if (!hasCurrentMedia && !hasQuotedMedia && !hasPending) {
+        return cht.reply(infos.converter?.mix?.noMedia || 'Balas atau kirim media (video/audio/gambar) dengan perintah *.mix*');
+      }
+
+      let currentBuf = null;
+      let currentType = null;
+      let quotedBuf = null;
+      let quotedType = null;
+
+      try {
+        if (hasCurrentMedia) {
+          currentBuf = await cht.download().catch(() => null);
+          currentType = isCurrentVid ? 'video' : isCurrentAud ? 'audio' : isCurrentImg ? 'image' : null;
+        }
+        if (hasQuotedMedia) {
+          quotedBuf = await cht.quoted.download().catch(() => null);
+          quotedType = isQuotedVid ? 'video' : isQuotedAud ? 'audio' : isQuotedImg ? 'image' : null;
+        }
+
+        if ((!quotedBuf || !currentBuf) && hasPending) {
+          let singleBuf = currentBuf || quotedBuf;
+          let singleType = currentType || quotedType;
+          if (singleBuf) {
+            quotedBuf = Data.pendingMix[sender].buf;
+            quotedType = Data.pendingMix[sender].type;
+            currentBuf = singleBuf;
+            currentType = singleType;
+            delete Data.pendingMix[sender];
+          }
+        }
+
+        if (quotedBuf && currentBuf) {
+          await cht.edit(infos.converter?.mix?.wait || '⏳ *Sedang me-mix media...*', _key, true);
+
+          let inputArgs = (args || cht.q || '').trim().toLowerCase();
+          let replace = inputArgs.includes('replace') || inputArgs.includes('ganti');
+          let bgmMatch = inputArgs.match(/(?:bgm\s+)?([0-9]+(?:\.[0-9]+)?)/);
+          let bgmVolume = 0.8;
+          if (bgmMatch && !isNaN(parseFloat(bgmMatch[1]))) {
+            bgmVolume = parseFloat(bgmMatch[1]);
+          }
+
+          let mixedBuf;
+          let outputType = 'video';
+
+          let isImgAndAud = (quotedType === 'image' && currentType === 'audio') || (quotedType === 'audio' && currentType === 'image');
+          let isVidAndAud = (quotedType === 'video' && currentType === 'audio') || (quotedType === 'audio' && currentType === 'video');
+          let isBothAud = quotedType === 'audio' && currentType === 'audio';
+
+          if (isImgAndAud) {
+            let imgBuf = quotedType === 'image' ? quotedBuf : currentBuf;
+            let audBuf = quotedType === 'audio' ? quotedBuf : currentBuf;
+            mixedBuf = await imageWithAudio(imgBuf, audBuf);
+            outputType = 'video';
+          } else if (isVidAndAud) {
+            let vidBuf = quotedType === 'video' ? quotedBuf : currentBuf;
+            let audBuf = quotedType === 'audio' ? quotedBuf : currentBuf;
+            mixedBuf = await mixAudioVideo(vidBuf, audBuf, { replace, bgmVolume, videoVolume: 1.0 });
+            outputType = 'video';
+          } else if (isBothAud) {
+            mixedBuf = await mixAudios([quotedBuf, currentBuf], { duration: 'longest' });
+            outputType = 'audio';
+          } else {
+            mixedBuf = await concatVideos([quotedBuf, currentBuf]);
+            outputType = 'video';
+          }
+
+          let caption = (args || cht.q || '').trim();
+          let sentMsg;
+
+          if (outputType === 'video') {
+            sentMsg = await Exp.sendMessage(
+              id,
+              {
+                video: mixedBuf,
+                mimetype: 'video/mp4',
+                ...(caption ? { caption } : {}),
+                footer: infos.converter?.mix?.videoFooter || '- Balas video ini dengan media lain untuk di-mix lagi!',
+              },
+              { quoted: cht }
+            );
+          } else {
+            sentMsg = await Exp.sendMessage(
+              id,
+              {
+                audio: mixedBuf,
+                mimetype: 'audio/mpeg',
+                ptt: false,
+                footer: infos.converter?.mix?.audioFooter || '- Balas audio ini dengan media lain untuk di-mix lagi!',
+              },
+              { quoted: cht }
+            );
+          }
+
+          if (sentMsg?.key?.id) {
+            let qCmds = memories.getItem(sender, 'quotedQuestionCmd') || {};
+            qCmds[sentMsg.key.id] = {
+              key: { id: sentMsg.key.id },
+              emit: 'mix',
+              exp: Date.now() + func.parseTimeString('15 menit'),
+              maxUse: 50,
+              accepts: [],
+            };
+            memories.setItem(sender, 'quotedQuestionCmd', qCmds);
+          }
+          return;
+        }
+
+        let singleBuf = quotedBuf || currentBuf;
+        let singleType = quotedType || currentType;
+
+        if (singleBuf) {
+          Data.pendingMix[sender] = {
+            buf: singleBuf,
+            type: singleType,
+            exp: Date.now() + func.parseTimeString('15 menit'),
+          };
+
+          let replyMsg = await cht.reply(
+            infos.converter?.mix?.promptNext?.(singleType) ||
+              `📥 *${singleType.toUpperCase()} PERTAMA TERSIMPAN*\n\n> Balas (reply) pesan ini dengan media kedua untuk di-mix!\n\n💡 *Pilihan .mix:*\n• *Video + Audio*: mix musik latar ke video (\`.mix ganti\` / \`.mix 0.3\`)\n• *Gambar + Audio*: membuat video gambar bersuara\n• *Audio + Audio*: mix 2 suara bersamaan`
+          );
+
+          if (replyMsg?.key?.id) {
+            let qCmds = memories.getItem(sender, 'quotedQuestionCmd') || {};
+            qCmds[replyMsg.key.id] = {
+              key: { id: replyMsg.key.id },
+              emit: 'mix',
+              exp: Date.now() + func.parseTimeString('15 menit'),
+              maxUse: 50,
+              accepts: [],
+            };
+            memories.setItem(sender, 'quotedQuestionCmd', qCmds);
+          }
+          return;
+        }
+
+        return cht.reply(infos.converter?.mix?.failed || '❌ Gagal memproses media.');
+      } catch (err) {
+        console.error('Mix error:', err);
+        return cht.reply(infos.converter?.mix?.failed || '❌ Gagal me-mix media: ' + (err.message || 'Error'));
       }
     }
   );

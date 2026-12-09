@@ -3,6 +3,7 @@ const { createRequire } = 'module'.import();
 const { fileURLToPath } = 'url'.import();
 const fs = 'fs'.import();
 const path = 'path'.import();
+const https = 'https'.import();
 
 const charMap = {
   a: '[a4@]',
@@ -241,24 +242,14 @@ global['Data'] = {
   mongo,
   infos: {},
   voices: [
-    'prabowo',
-    'yanzgpt',
     'bella',
+    'prabowo',
     'megawati',
-    'echilling',
-    'adam',
-    'thomas_shelby',
-    'michi_jkt48',
-    'nokotan',
     'jokowi',
-    'boboiboy',
-    'keqing',
-    'anya',
-    'yanami_anna',
-    'MasKhanID',
-    'Myka',
-    'raiden',
-    'CelzoID',
+    'hansen',
+    'aldi_jmtermai',
+    'ir_soekarno',
+    'jarvis',
   ],
   toxicwords: [
     //Kalo mau tambahin regex juga bisa
@@ -372,6 +363,28 @@ export const initialize = async () => {
 
   /*!-======[ Definition of Infos ]======-!*/
   await (fol[9] + locale + '.js').r();
+
+  try {
+    let voiceList = await new Promise((resolve) => {
+      let url = `${api.xterm.url}/api/text2speech/elevenlabs?key=${api.xterm.key}&text=1&voice=_get_list_`;
+      https.get(url, (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          try {
+            let json = JSON.parse(data);
+            if (json?.list && Array.isArray(json.list) && json.list.length > 0) {
+              return resolve(json.list);
+            }
+          } catch (e) {}
+          resolve(null);
+        });
+      }).on('error', () => resolve(null));
+    });
+    if (voiceList) {
+      Data.voices = voiceList;
+    }
+  } catch (e) {}
 };
 
 const originalConsoleError = console.error;

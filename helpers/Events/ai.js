@@ -163,7 +163,6 @@ export default async function on({ Exp, ev, store, cht, ai, is }) {
       },
     },
     async ({ media, continue: _continue }) => {
-      const _key = keys[sender];
       let tryng = 0;
       let type = 'anime2d';
       if (['filter', 'filters'].includes(cht.cmd)) {
@@ -176,6 +175,7 @@ export default async function on({ Exp, ev, store, cht, ai, is }) {
       }
       let ok = await _continue();
       if (!ok) return;
+      const _key = keys[sender];
       let i = 0;
       await cht.edit(infos.messages.wait, _key, true);
       let tph = await TermaiCdn(await func.minimizeImage(media));
@@ -246,7 +246,6 @@ export default async function on({ Exp, ev, store, cht, ai, is }) {
       continue: true,
     },
     async ({ continue: _continue }) => {
-      const _key = keys[sender];
       const img =
         is.quoted.image ||
         is.image ||
@@ -310,6 +309,7 @@ export default async function on({ Exp, ev, store, cht, ai, is }) {
         let ok = await _continue();
         if (!ok) return;
 
+        const _key = keys[sender];
         await cht.edit(infos.messages.wait, _key, true);
 
         let [checkpointsResponse, lorasResponse] = await Promise.all([
@@ -898,8 +898,6 @@ ${loraText}
       },
     },
     async ({ media, continue: _continue }) => {
-      const _key = keys[sender];
-
       if (cht.cmd === 'wink' && !cht.q) {
         return cht.reply(
           `[ 🤖 WINK VIDEO PROCESSOR ]\n\n` +
@@ -921,6 +919,8 @@ ${loraText}
       }
       let ok = await _continue();
       if (!ok) return;
+
+      const _key = keys[sender];
 
       let taskParam = '';
       let modelParam = '';
@@ -1661,7 +1661,6 @@ ${loraText}
       },
     },
     async ({ media, continue: _continue }) => {
-      const _key = keys[sender];
       let face;
       let target;
       if (
@@ -1710,6 +1709,7 @@ ${loraText}
       }
       let ok = await _continue();
       if (!ok) return;
+      const _key = keys[sender];
       await cht.edit(infos.messages.wait, _key, true);
       axios({
         method: 'post',

@@ -43,7 +43,10 @@ async function imageToWebp(media) {
   return buff;
 }
 
-async function videoToWebp(media) {
+async function videoToWebp(media, opts = {}) {
+  const seconds = Number(opts.seconds) > 0 ? Number(opts.seconds) : 5;
+  const fps = Number(opts.fps) > 0 ? Number(opts.fps) : 15;
+  const maxSize = Number(opts.maxSize) > 0 ? Number(opts.maxSize) : 0;
   const tmpFileOut = path.join(
     tmpdir(),
     `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`
@@ -59,20 +62,24 @@ async function videoToWebp(media) {
     ff(tmpFileIn)
       .on('error', reject)
       .on('end', () => resolve(true))
+      .addInputOptions(['-nostdin'])
       .addOutputOptions([
         '-vcodec',
         'libwebp',
         '-vf',
-        "scale='min(320,iw)':min'(320,ih)':force_original_aspect_ratio=decrease,fps=15, pad=320:320:-1:-1:color=white@0.0, split [a][b]; [a] palettegen=reserve_transparent=on:transparency_color=ffffff [p]; [b][p] paletteuse",
+        `scale='min(320,iw)':min'(320,ih)':force_original_aspect_ratio=decrease,fps=${fps}, pad=320:320:-1:-1:color=white@0.0, split [a][b]; [a] palettegen=reserve_transparent=on:transparency_color=ffffff [p]; [b][p] paletteuse`,
         '-loop',
         '0',
         '-ss',
         '00:00:00',
         '-t',
-        '00:00:05',
+        `00:00:${String(Math.floor(seconds)).padStart(2, '0')}`,
+        ...(maxSize ? ['-fs', String(Math.floor(maxSize))] : []),
         '-preset',
         'default',
         '-an',
+        '-threads',
+        '1',
         '-vsync',
         '0',
       ])
@@ -121,8 +128,8 @@ async function writeExifImg(media, metadata, converted) {
   }
 }
 
-async function writeExifVid(media, metadata, converted) {
-  let wMedia = converted ? media : await videoToWebp(media);
+async function writeExifVid(media, metadata, converted, opts = {}) {
+  let wMedia = converted ? media : await videoToWebp(media, opts);
   const tmpFileIn = path.join(
     tmpdir(),
     `${Crypto.randomBytes(6).readUIntLE(0, 6).toString(36)}.webp`

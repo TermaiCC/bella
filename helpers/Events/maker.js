@@ -1,9 +1,12 @@
 /*!-======[ Module Imports ]======-!*/
 const fs = 'fs'.import();
+const crypto = await 'crypto'.import();
+const { proto } = 'baileys'.import();
 /*!-======[ Function Import ]======-!*/
 
 let exif = await (fol[0] + 'exif.js').r();
 const { TermaiCdn } = await (fol[0] + 'cdn.termai.js').r();
+const { convertToOpus } = await (fol[0] + 'ffmpeg.js').r();
 
 /*!-======[ Default Export Function ]======-!*/
 export default async function on({ cht, Exp, store, ev, is }) {
@@ -25,6 +28,7 @@ export default async function on({ cht, Exp, store, ev, is }) {
     },
     async ({ media }) => {
       let type = ev.getMediaType();
+      if (type?.type == 'video') return ev.emit('saudio');
       let res = await exif[type == 'image' ? 'writeExifImg' : 'writeExifVid'](
         media,
         {
@@ -536,6 +540,193 @@ export default async function on({ cht, Exp, store, ev, is }) {
           quoted: cht,
         }
       );
+    }
+  );
+  ev.on(
+    {
+      cmd: ['saudio', 'stickeraudio', 'stikeraudio'],
+      listmenu: ['saudio'],
+      tag: 'maker',
+      energy: 25,
+    },
+    async ({ media, urls }) => {
+      const _key = keys[cht.sender];
+      const img = { packname: 'My Sticker', author: '©' + cht.pushName };
+      const RAW = Symbol('saudio');
+      const varint = (n) => {
+        let v = BigInt(n);
+        let out = [];
+        while (v > 127n) {
+          out.push(Number((v & 127n) | 128n));
+          v >>= 7n;
+        }
+        out.push(Number(v));
+        return Buffer.from(out);
+      };
+      const ld = (field, body) =>
+        Buffer.concat([
+          varint((field << 3) | 2),
+          varint(body.length),
+          Buffer.isBuffer(body) ? body : Buffer.from(body),
+        ]);
+      const webpMeta = (b) => {
+        let chunk = b.toString('ascii', 12, 16);
+        if (chunk === 'VP8X')
+          return {
+            width: 1 + b.readUIntLE(24, 3),
+            height: 1 + b.readUIntLE(27, 3),
+            isAnimated: (b[20] & 2) !== 0,
+          };
+        if (chunk === 'VP8 ')
+          return {
+            width: b.readUInt16LE(26) & 0x3fff,
+            height: b.readUInt16LE(28) & 0x3fff,
+            isAnimated: false,
+          };
+        return {
+          width: 1 + (b[21] | ((b[22] & 0x3f) << 8)),
+          height: 1 + ((b[22] >> 6) | (b[23] << 2) | ((b[24] & 0x0f) << 10)),
+          isAnimated: false,
+        };
+      };
+      const domainInfo = (key) =>
+        ld(74, Buffer.concat([Buffer.from([0x08, 0x01]), ld(2, key)]));
+
+      if (!media) {
+        if (urls?.length) {
+          await cht.edit(Data.infos.messages.wait, _key);
+          let data = (
+            await fetch(
+              api.xterm.url +
+                '/api/downloader/tiktok?url=' +
+                urls[0] +
+                '&key=' +
+                api.xterm.key
+            ).then((a) => a.json())
+          )?.data;
+          if (!data || data.type !== 'video')
+            return cht.edit(Data.infos.messages.failed, _key, true);
+          media = await func.getBuffer(
+            data.media?.[1]?.url || data.media?.[0]?.url
+          );
+        } else if (is.quoted?.type == 'video') {
+          media = await cht.quoted.download();
+        } else if (cht.type == 'video') {
+          media = await cht.download();
+        } else {
+          return cht.reply(
+            func.tagReplacer(Data.infos.messages.isMedia, {
+              type: 'video',
+              caption: `${cht.prefix + cht.cmd} https://vt.tiktok.com/xxxx`,
+            })
+          );
+        }
+        if (!media) return cht.edit(Data.infos.messages.failed, _key, true);
+      }
+
+      await cht.edit(Data.infos.messages.wait, _key);
+      let sticker = null;
+      for (const opts of [
+        { seconds: 20, fps: 10 },
+        { seconds: 20, fps: 8 },
+        { seconds: 15, fps: 8 },
+        { seconds: 12, fps: 6 },
+        { seconds: 8, fps: 6 },
+        { seconds: 6, fps: 5 },
+      ]) {
+        let tmp = await exif['writeExifVid'](media, img, false, opts);
+        sticker = fs.readFileSync(tmp);
+        fs.unlinkSync(tmp);
+        if (sticker.length <= 900 * 1024) break;
+        sticker = null;
+      }
+      if (!sticker) {
+        let tmp = await exif['writeExifVid'](media, img, false, {
+          seconds: 6,
+          fps: 5,
+          maxSize: 900 * 1024,
+        });
+        sticker = fs.readFileSync(tmp);
+        fs.unlinkSync(tmp);
+      }
+      let webp = webpMeta(sticker);
+      let opus = await convertToOpus(media);
+      await cht.edit(Data.infos.messages.sending, _key);
+      let [s, a] = await Promise.all([
+        func.uploadToServer(sticker, 'sticker'),
+        func.uploadToServer(opus, 'audio'),
+      ]);
+
+      const audioBytes = Buffer.concat([
+        Buffer.from(
+          proto.Message.AudioMessage.encode(
+            proto.Message.AudioMessage.create({
+              url: a.url,
+              mimetype: 'audio/ogg; codecs=opus',
+              fileSha256: a.fileSha256,
+              fileEncSha256: a.fileEncSha256,
+              fileLength: a.fileLength,
+              mediaKey: a.mediaKey,
+              directPath: a.directPath,
+              mediaKeyTimestamp: a.mediaKeyTimestamp,
+              ptt: true,
+            })
+          ).finish()
+        ),
+        ld(17, domainInfo(a.mediaKey)),
+      ]);
+
+      const stickerBase = Buffer.concat([
+        Buffer.from(
+          proto.Message.StickerMessage.encode(
+            proto.Message.StickerMessage.create({
+              url: s.url,
+              fileSha256: s.fileSha256,
+              fileEncSha256: s.fileEncSha256,
+              mediaKey: s.mediaKey,
+              mimetype: 'image/webp',
+              height: webp.height,
+              width: webp.width,
+              directPath: s.directPath,
+              fileLength: s.fileLength,
+              mediaKeyTimestamp: s.mediaKeyTimestamp,
+              isAnimated: webp.isAnimated,
+              stickerSentTs: Date.now(),
+            })
+          ).finish()
+        ),
+        ld(17, Buffer.concat([domainInfo(s.mediaKey), ld(82, varint(13001))])),
+      ]);
+
+      const futureProof = ld(
+        1,
+        ld(26, Buffer.concat([stickerBase, ld(26, audioBytes)]))
+      );
+
+      const payload = proto.Message.create({
+        messageContextInfo: {
+          messageSecret: crypto.randomBytes(32),
+        },
+      });
+      payload[RAW] = [[134, futureProof]];
+
+      const encode = proto.Message.encode;
+
+      proto.Message.encode = function (msg, w) {
+        const out = encode.call(this, msg, w);
+        if (msg && msg[RAW]) {
+          for (const [field, body] of msg[RAW]) {
+            out.uint32((field << 3) | 2).bytes(body);
+          }
+        }
+        return out;
+      };
+
+      try {
+        await Exp.relayMessage(id, payload, {});
+      } finally {
+        proto.Message.encode = encode;
+      }
     }
   );
 }

@@ -11,7 +11,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Rifza123/Experimental-Bell.git"
+    "url": "git+https://github.com/TermaiCC/bella.git"
   },
   "keywords": [
     "whatsapp-bot-ai"
@@ -19,18 +19,19 @@
   "author": "@rifza.p.p",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/Rifza123/Experimental-Bell/issues"
+    "url": "https://github.com/TermaiCC/bella/issues"
   },
-  "homepage": "https://github.com/Rifza123/Experimental-Bell#readme",
+  "homepage": "https://github.com/TermaiCC/bella#readme",
   "dependencies": {
     "@napi-rs/canvas": "^0.1.85",
-    "@whiskeysockets/baileys": "github:Rifza123/baileys",
+    "@whiskeysockets/baileys": "^7.1.1",
     "axios": "^1.7.8",
     "chalk": "^3.0.0",
     "cheerio": "1.0.0-rc.12",
     "chokidar": "^3.6.0",
     "dotenv": "^16.6.1",
     "escape-string-regexp": "^5.0.0",
+    "exifr": "^7.1.3",
     "fluent-ffmpeg": "^2.1.2",
     "jimp": "0.16.1",
     "jsdom": "^16.5.0",

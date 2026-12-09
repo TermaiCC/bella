@@ -1899,76 +1899,12 @@ export default async function on({ cht, Exp, store, ev, is }) {
       }
 
       let isConfirm = ['y', 'ya', 'yes'].includes(input);
-      let isCancel = ['n', 'no', 'batal', 'cancel'].includes(input);
+      let isCancel = ['n', 'no', 'tidak', 'batal', 'cancel'].includes(input);
 
       Data.pendingUpdate ??= {};
       let pending = Data.pendingUpdate[cht.sender] || memories.getItem(cht.sender, 'pendingUpdate');
 
-      if (isCancel) {
-        if (pending) {
-          delete Data.pendingUpdate[cht.sender];
-          memories.delItem(cht.sender, 'pendingUpdate');
-          return cht.reply(Data.infos.owner.updateCancelled);
-        }
-      }
-
-      if (isConfirm) {
-        let urlPath = pending?.urlPath;
-
-        if (!urlPath || !Array.isArray(urlPath) || urlPath.length === 0) {
-          try {
-            await cht.reply('⏳ *Memeriksa dan menyiapkan pembaruan sistem...*');
-            let updateInfo = await global.checkUpdate();
-            if (!updateInfo || !updateInfo.hasUpdate) {
-              return cht.reply(`✅ *Bot Anda sudah menggunakan versi terbaru (v${updateInfo?.currentVersion || cfg.version || '1.0.0'}).*`);
-            }
-            let rawUrls = updateInfo.files || [];
-            let fols = await (Exp.func?.getDirectoriesRecursive?.() || []);
-            urlPath = rawUrls
-              .map((link) => {
-                try {
-                  const { pathname, host } = new URL(link);
-                  let f = (
-                    host === 'raw.githubusercontent.com'
-                      ? pathname.split('heads/')[1]
-                      : pathname
-                  )
-                    ?.split('/')
-                    ?.slice(1)
-                    ?.join('/')
-                    ?.split('/');
-                  const filename = f.slice(-1)[0];
-                  if (!filename) return null;
-                  const _path = f.slice(0, -1).join('/');
-
-                  for (const folder of fols) {
-                    const folderPath = folder.split('./')[1].slice(0, -1);
-                    if (folderPath.includes(_path) && _path) {
-                      return [link, `${folder}${filename}`];
-                    }
-                    if (
-                      ['index.js', 'package', 'readme.md'].some((a) =>
-                        filename.includes(a)
-                      )
-                    ) {
-                      return [link, `./${filename}`];
-                    }
-                  }
-                  return null;
-                } catch {
-                  return null;
-                }
-              })
-              .filter(Boolean);
-          } catch (e) {
-            return cht.reply(`❌ *Gagal memuat sesi update:* ${e.message}`);
-          }
-        }
-
-        if (!urlPath || urlPath.length === 0) {
-          return cht.reply('❌ Tidak ada berkas pembaruan yang dapat diproses saat ini.');
-        }
-
+      let applyUpdate = async (urlPath, targetVer) => {
         delete Data.pendingUpdate[cht.sender];
         memories.delItem(cht.sender, 'pendingUpdate');
 
@@ -2027,17 +1963,17 @@ export default async function on({ cht, Exp, store, ev, is }) {
         }
 
         try {
-          let targetVer = pending?.latestVersion || updateInfo?.latestVersion || Data.pendingReleaseVersion;
-          if (!targetVer) {
+          let ver = targetVer || Data.pendingReleaseVersion;
+          if (!ver) {
             let chk = await global.checkUpdate?.().catch(() => null);
-            if (chk?.latestVersion) targetVer = chk.latestVersion;
+            if (chk?.latestVersion) ver = chk.latestVersion;
           }
-          if (targetVer) {
+          if (ver) {
             let pkgPath = './package.json';
             if (fs.existsSync(pkgPath)) {
               let pkgJson = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-              if (pkgJson.version !== targetVer) {
-                pkgJson.version = targetVer;
+              if (pkgJson.version !== ver) {
+                pkgJson.version = ver;
                 fs.writeFileSync(pkgPath, JSON.stringify(pkgJson, null, 2));
               }
             }
@@ -2047,6 +1983,146 @@ export default async function on({ cht, Exp, store, ev, is }) {
         if (failed.length > 12) text += failed;
         await cht.edit(text, keys[sender]);
         return cht.reply(Data.infos.owner.updateSuccess);
+      };
+
+      if (pending && pending.stage === 'ask_backup') {
+        let urlPath = pending.urlPath;
+        let targetVer = pending.targetVer || pending.latestVersion;
+        if (['batal', 'cancel'].includes(input)) {
+          delete Data.pendingUpdate[cht.sender];
+          memories.delItem(cht.sender, 'pendingUpdate');
+          return cht.reply(Data.infos.owner.updateCancelled);
+        }
+        if (['y', 'ya', 'yes'].includes(input)) {
+          await cht.reply(Data.infos.owner.updateBackupStart || '⏳ *Membuat berkas cadangan bot (backup.tar.gz)...*');
+          let b = './backup.tar.gz';
+          try {
+            let s = await Exp.func.createTarGz('./', b);
+            if (s?.status) {
+              await Exp.sendMessage(
+                sender,
+                {
+                  document: { url: b },
+                  mimetype: 'application/zip',
+                  fileName: `${path.basename(path.resolve('./'))} || ${Exp.func.dateFormatter(Date.now(), 'Asia/Jakarta')}.tar.gz`,
+                  ai: true,
+                },
+                { quoted: cht }
+              );
+              if (fs.existsSync(b)) fs.unlinkSync(b);
+              await cht.reply(Data.infos.owner.updateBackupSuccess || '✅ *Berkas cadangan berhasil dibuat dan dikirim.* Melanjutkan proses update...');
+            } else {
+              await cht.reply(func.tagReplacer(Data.infos.owner.updateBackupFailed || '⚠️ *Gagal membuat cadangan:* <err>\nMelanjutkan proses update...', { err: s?.msg || 'Error' }));
+            }
+          } catch (errBackup) {
+            if (fs.existsSync(b)) fs.unlinkSync(b);
+            await cht.reply(func.tagReplacer(Data.infos.owner.updateBackupFailed || '⚠️ *Gagal membuat cadangan:* <err>\nMelanjutkan proses update...', { err: errBackup.message || 'Error' }));
+          }
+          return applyUpdate(urlPath, targetVer);
+        }
+        if (['n', 'no', 'tidak'].includes(input)) {
+          return applyUpdate(urlPath, targetVer);
+        }
+      }
+
+      if (isCancel) {
+        if (pending) {
+          delete Data.pendingUpdate[cht.sender];
+          memories.delItem(cht.sender, 'pendingUpdate');
+          return cht.reply(Data.infos.owner.updateCancelled);
+        }
+      }
+
+      if (isConfirm) {
+        let urlPath = pending?.urlPath;
+        let targetVer = pending?.targetVer || pending?.latestVersion;
+
+        if (!urlPath || !Array.isArray(urlPath) || urlPath.length === 0) {
+          try {
+            await cht.reply('⏳ *Memeriksa dan menyiapkan pembaruan sistem...*');
+            let updateInfo = await global.checkUpdate();
+            if (!updateInfo || !updateInfo.hasUpdate) {
+              return cht.reply(`✅ *Bot Anda sudah menggunakan versi terbaru (v${updateInfo?.currentVersion || cfg.version || '1.0.0'}).*`);
+            }
+            targetVer = updateInfo.latestVersion;
+            let rawUrls = updateInfo.files || [];
+            let fols = await (Exp.func?.getDirectoriesRecursive?.() || []);
+            urlPath = rawUrls
+              .map((link) => {
+                try {
+                  const { pathname, host } = new URL(link);
+                  let f = (
+                    host === 'raw.githubusercontent.com'
+                      ? pathname.split('heads/')[1]
+                      : pathname
+                  )
+                    ?.split('/')
+                    ?.slice(1)
+                    ?.join('/')
+                    ?.split('/');
+                  const filename = f.slice(-1)[0];
+                  if (!filename) return null;
+                  const _path = f.slice(0, -1).join('/');
+
+                  for (const folder of fols) {
+                    const folderPath = folder.split('./')[1].slice(0, -1);
+                    if (folderPath.includes(_path) && _path) {
+                      return [link, `${folder}${filename}`];
+                    }
+                    if (
+                      ['index.js', 'package', 'readme.md'].some((a) =>
+                        filename.includes(a)
+                      )
+                    ) {
+                      return [link, `./${filename}`];
+                    }
+                  }
+                  return null;
+                } catch {
+                  return null;
+                }
+              })
+              .filter(Boolean);
+          } catch (e) {
+            return cht.reply(`❌ *Gagal memuat sesi update:* ${e.message}`);
+          }
+        }
+
+        if (!urlPath || urlPath.length === 0) {
+          return cht.reply('❌ Tidak ada berkas pembaruan yang dapat diproses saat ini.');
+        }
+
+        Data.pendingUpdate[cht.sender] = {
+          stage: 'ask_backup',
+          urlPath,
+          targetVer: targetVer || Data.pendingReleaseVersion,
+          exp: Date.now() + 120000,
+        };
+        memories.setItem(cht.sender, 'pendingUpdate', Data.pendingUpdate[cht.sender]);
+
+        let askTpl = Data.infos.owner.updateAskBackup || {
+          body: `*[ 📦 ] KONFIRMASI BACKUP SEBELUM UPDATE*\n\nApakah Anda ingin mem-backup seluruh berkas bot terlebih dahulu sebelum menerapkan pembaruan?\n\n• *y (Ya)*: Buat file backup (.tar.gz) dan kirim ke chat, lalu lanjutkan update.\n• *n (Tidak)*: Langsung terapkan update tanpa backup.\n• *batal*: Batalkan proses update.`,
+          footer: 'Ketik y untuk backup & update, n untuk langsung update, atau batal',
+        };
+        return cht.question(
+          askTpl.body,
+          {
+            emit: 'update',
+            accepts: ['y', 'ya', 'yes', 'n', 'no', 'tidak', 'batal', 'cancel'],
+            Keys: {
+              y: 'y',
+              ya: 'y',
+              yes: 'y',
+              n: 'n',
+              no: 'n',
+              tidak: 'n',
+              batal: 'cancel',
+              cancel: 'cancel',
+            },
+            exp: Date.now() + 120000,
+          },
+          { footer: askTpl.footer }
+        );
       }
 
       urls ??= [];
@@ -2199,9 +2275,11 @@ export default async function on({ cht, Exp, store, ev, is }) {
       }
 
       Data.pendingUpdate[cht.sender] = {
+        stage: 'preview',
         urlPath,
         exp: Date.now() + 120000,
       };
+      memories.setItem(cht.sender, 'pendingUpdate', Data.pendingUpdate[cht.sender]);
 
       let previewTpl = Data.infos.owner.updatePreview({ files, recentFiles });
       return cht.question(
@@ -3514,7 +3592,7 @@ export default async function on({ cht, Exp, store, ev, is }) {
         return Exp.sendMessage(
           cht.id,
           {
-            text: `https://termai.cc\n` + infos.owner.ticketSuccess(res.ticketId, category, subject),
+            text: `https://termai.cc\n` + infos.owner.ticketSuccess(res.ticketId, category, subject, res.devStatus),
             linkPreview,
           },
           { quoted: cht }

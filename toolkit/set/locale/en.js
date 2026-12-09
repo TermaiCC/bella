@@ -348,6 +348,69 @@ Data.infos.group = {
 
   nallowPlayGame: `Playing games is not allowed here!\n_To allow it type *.on playgame* (only admin/owner can do this)_`,
 
+  warn: {
+    guide: `⚠️ *GROUP WARNING (WARN) GUIDE*
+
+\`USAGE:\`
+• *.warn <@user/reply> [reason/type]*
+  > Add 1 warning point to user
+• *.warn add <@user/reply> [amount] [type]*
+  > Add custom warning points
+• *.warn del <@user/reply> [amount] [type]*
+  > Decrease user warning points
+• *.warn reset <@user/reply> [type]*
+  > Reset user warnings (all / specific type)
+• *.warn resetall*
+  > Clear all warning records in group
+• *.warn check <@user/reply>*
+  > Check user warning details
+• *.warn list*
+  > View all members with active warnings
+
+\`AVAILABLE WARNING TYPES:\`
+• antilink, antitoxic, antispam, antibot, antich, antimedia, antitagall, manual`,
+
+    added: (sender, current, max, type, reason) =>
+      `⚠️ *WARNING ISSUED!* [${current}/${max}]\n\n• *User:* @${sender.split('@')[0]}\n• *Type:* ${type.toUpperCase()}${reason ? `\n• *Reason:* ${reason}` : ''}\n• *Total Warnings:* ${current} of ${max}\n\n_Reaching maximum warning limit (${max}) will result in automatic kick!_`,
+
+    kicked: (sender, max, type) =>
+      `🚫 *MAXIMUM WARNING REACHED!*\n\n@${sender.split('@')[0]} reached ${max} warnings (${type.toUpperCase()}) and was removed from the group.`,
+
+    decreased: (sender, current, max, type) =>
+      `✅ *WARNING DECREASED*\n\n• *User:* @${sender.split('@')[0]}\n• *Type:* ${type.toUpperCase()}\n• *Remaining Warnings:* ${current} of ${max}`,
+
+    removed: (sender, type) =>
+      `✅ *WARNING CLEARED*\n\nWarning type *${type.toUpperCase()}* for @${sender.split('@')[0]} is now cleared (0 points).`,
+
+    resetUser: (sender, type) =>
+      `🔄 *WARNING RESET*\n\nAll warning records ${type ? `for *${type.toUpperCase()}* ` : ''}for @${sender.split('@')[0]} have been reset.`,
+
+    resetAll: `🔄 *RESET ALL WARNINGS*\n\nAll member warning records in this group have been cleared.`,
+
+    checkStatus: (sender, items) => {
+      let list = items
+        .map((w) => `  └ ⚠️ *${w.type.toUpperCase()}:* ${w.value}/${w.max} warn _(Reset: ${w.expiry})_`)
+        .join('\n');
+      return `📋 *MEMBER WARNING STATUS*\n\n• *User:* @${sender.split('@')[0]}\n\n${list}`;
+    },
+
+    checkClean: (sender) =>
+      `🟢 *USER CLEAN*\n\n@${sender.split('@')[0]} has no active warning records in this group.`,
+
+    listWarn: (members) => {
+      let list = members
+        .map((m, i) => `*${i + 1}.* @${m.sender.split('@')[0]}\n${m.details}`)
+        .join('\n\n');
+      return `📋 *GROUP WARNING LIST*\n\n${list}`;
+    },
+
+    listEmpty: `🟢 *GROUP CLEAN*\n\nNo members currently have active warnings in this group.`,
+
+    noTarget: `⚠️ *Target not found! Please tag or reply to a member.*`,
+    cannotWarnBot: `⚠️ *Bot cannot be warned!*`,
+    cannotWarnAdmin: `⚠️ *Cannot warn fellow group Admins!*`,
+  },
+
   absen: {
     guide: `📋 *GROUP ATTENDANCE GUIDE*
 
@@ -920,6 +983,13 @@ Data.infos.owner = {
       footer: 'Type y to proceed or n to cancel',
     };
   },
+  updateAskBackup: {
+    body: `*[ 📦 ] BACKUP CONFIRMATION BEFORE UPDATE*\n\nWould you like to backup all bot files before applying this update?\n\n• *y (Yes)*: Create a backup archive (.tar.gz), send it to chat, then proceed with update.\n• *n (No)*: Proceed directly with update without backup.\n• *cancel*: Cancel update process.`,
+    footer: 'Type y to backup & update, n to update directly, or cancel',
+  },
+  updateBackupStart: '⏳ *Creating bot backup archive (backup.tar.gz)...*',
+  updateBackupSuccess: '✅ *Backup archive successfully created and sent.* Proceeding with update...',
+  updateBackupFailed: '⚠️ *Failed to create backup:* <err>\nProceeding with update...',
   updateCancelled: '❌ *Update cancelled.*',
   updateExpired: '⏱️ *Update session has expired.*',
   updateSuccess: 'Success ✅',
@@ -1099,8 +1169,30 @@ Centralized ticket system connected directly to the Termai developer team in rea
     footer: 'Developer response notifications will be sent automatically to this chat',
   },
   ticketSending: '⏳ *Sending ticket to Termai developer server...*',
-  ticketSuccess: (id, category, subject) =>
-    `✅ *TICKET CREATED SUCCESSFULLY*\n\n• *Ticket ID:* *#${id}*\n• *Category:* ${category?.toUpperCase()}\n• *Subject:* ${subject}\n\n_The report has been forwarded to the core development team. You will receive automatic updates when the ticket status changes._`,
+  ticketSuccess: (id, category, subject, devStatus) => {
+    let statusText = '🟢 Online (Ready to Respond)';
+    if (devStatus?.status === 'busy') {
+      statusText = '🟡 Busy (High Queue)';
+    } else if (devStatus?.status === 'away') {
+      statusText = '🔴 Away (Off Operating Hours)';
+    } else if (devStatus?.status === 'maintenance') {
+      statusText = '🟣 Maintenance (Update in Progress)';
+    }
+
+    let est = devStatus?.estimatedTime || '± 15 mins';
+    let notice = devStatus?.notice ? `\n• *Dev Notice:* _"${devStatus.notice}"_` : '';
+
+    return (
+      `✅ *TICKET CREATED SUCCESSFULLY*\n\n` +
+      `• *Ticket ID:* *#${id}*\n` +
+      `• *Category:* ${category?.toUpperCase()}\n` +
+      `• *Subject:* ${subject}\n` +
+      `• *Dev Availability:* ${statusText}\n` +
+      `• *Estimated Response:* ${est}` +
+      notice +
+      `\n\n_The report has been forwarded to the core development team. You will receive automatic updates when the ticket status changes._`
+    );
+  },
   ticketFailed: (reason) => `❌ *Failed to process ticket:* ${reason}`,
   ticketListEmpty: '📭 *No support tickets found.*',
   ticketList: (items) => {
@@ -1786,6 +1878,83 @@ Data.infos.tools = {
 
 _Usage: #enhance phox4_
 `,
+  grid: {
+    help: `📸 *PHOTO GRID*\n\nCombine multiple photos into a photo grid maintaining the original size and aspect ratio of each photo.\n\n• *Usage:*\n> Send a photo with caption *.grid* or reply to a photo with *.grid*\n> Send the next photo or reply another photo with *.grid*\n> Reply with *\`y\`* when done to combine photos\n> Reply with *\`batal\`* or *\`cancel\`* to cancel the session`,
+    added: (count) => `📸 *Photo Added!* (Photo #${count})\n\n• *Total Collected:* ${count} Photos\n\n> 💡 *Send the next photo or reply another photo with .grid.*\n> 💡 *Reply this message with \`y\` to combine, or reply \`cancel\` to cancel!*`,
+    needMore: `⚠️ *At least 2 photos are required to create a photo grid.*\n\n> Please send at least 1 more photo or reply another photo with *.grid*!`,
+    processing: (count) => `⏳ *Combining ${count} photos into a grid...*\n> Preserving original aspect ratios and image dimensions`,
+    success: (count, width, height) => `✅ *PHOTO GRID SUCCESSFULLY CREATED*\n\n• *Photo Count:* ${count} Photos\n• *Canvas Size:* ${width} × ${height} px\n• *Aspect Ratio:* Original for each image`,
+    cancelled: `🗑️ Photo grid session cancelled successfully.`,
+    noSession: `⚠️ No active photo grid session found.`,
+    maxLimit: (max) => `⚠️ Maximum of ${max} photos can be combined into a grid. Please reply \`y\` to combine.`,
+    failed: (err) => `❌ Failed to combine photos: ${err}`,
+  },
+  trackfoto: {
+    help: (prefix, command) =>
+      `📸 *PHOTO TRACKER & EXIF ANALYZER* 📸\n\n` +
+      `📌 *Usage Instructions:*\n` +
+      `1. *Reply Photo/Document:* Reply to an image/photo with caption *${prefix + command}*\n` +
+      `2. *Send Directly:* Send a photo with caption *${prefix + command}*\n` +
+      `3. *Via URL:* Type *${prefix + command} <Photo URL>*\n\n` +
+      `💡 *Note:* For most accurate results, send the photo as a *Document* without WhatsApp compression so EXIF & GPS metadata is retained.`,
+    wait: '🔍 _Downloading and analyzing photo EXIF metadata..._',
+    badDecrypt: (prefix, command) =>
+      `❌ *Failed to Download Photo: Encryption Key Expired (Bad Decrypt)*\n\n` +
+      `WhatsApp cannot decrypt this photo file. Common reasons:\n` +
+      `1. *Expired Media:* The replied photo was sent a while ago or is a forwarded message, so the download key has expired.\n` +
+      `2. *Incomplete Quoted Session:* WhatsApp did not include the full decryption key in the reply.\n\n` +
+      `💡 *Solution:*\n` +
+      `• Send the photo directly with caption *${prefix + command}* (instead of replying to an old message).\n` +
+      `• Resend the photo as an uncompressed *Document* file.\n` +
+      `• Or use a photo URL: *${prefix + command} <Photo URL>*`,
+    downloadFailed: (err) => `❌ *Failed to download image:* ${err}`,
+    noBuffer: '❌ *Failed to download image data!* Make sure the file or link is valid.',
+    parseFailed: (err) => `❌ *Failed to extract EXIF:* ${err}`,
+    noMeta:
+      `⚠️ *METADATA NOT FOUND!*\n\n` +
+      `This image has no EXIF/Metadata information.\n\n` +
+      `*Common Reasons:*\n` +
+      `• Photo was sent via WhatsApp as standard photo (WhatsApp automatically strips EXIF for privacy).\n` +
+      `• Image is a screenshot.\n` +
+      `• Metadata was stripped by image editor or social media.\n\n` +
+      `💡 *Solution:* Ask the sender to send the photo in *Document* format to keep original data intact.`,
+    result: (data) => {
+      let report = `🛰️ *PHOTO METADATA TRACKING RESULT* 🛰️\n`;
+      report += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+      report += `📱 *DEVICE INFORMATION*\n`;
+      report += `• *Manufacturer :* ${data.make}\n`;
+      report += `• *Device Model :* ${data.model}\n`;
+      report += `• *Software :* ${data.software}\n`;
+      report += `• *Lens :* ${data.lens}\n\n`;
+
+      report += `📸 *CAMERA PARAMETERS*\n`;
+      report += `• *Resolution :* ${data.width} x ${data.height}\n`;
+      report += `• *Aperture :* ${data.fNumber}\n`;
+      report += `• *Focal Length :* ${data.focalLength} (35mm: ${data.focalLength35})\n`;
+      report += `• *ISO :* ${data.iso}\n`;
+      report += `• *Shutter Speed :* ${data.exposureTime}\n\n`;
+
+      report += `🕒 *CAPTURE TIME*\n`;
+      report += `• *Original Date :* ${data.formattedDate}\n\n`;
+
+      report += `📍 *LOCATION & GPS*\n`;
+      if (data.hasGps) {
+        report += `• *Status :* ✅ Coordinates Found\n`;
+        report += `• *Latitude :* ${data.lat} (${data.latDms})\n`;
+        report += `• *Longitude :* ${data.lon} (${data.lonDms})\n`;
+        report += `• *Altitude :* ${data.altitude}\n`;
+        report += `• *Address :* ${data.addressText}\n\n`;
+        report += `🔗 *Google Maps:*\n${data.mapsUrl}\n`;
+      } else {
+        report += `• *Status :* ❌ No GPS Tag\n`;
+        report += `_(Photo has camera EXIF but geotagging/GPS was disabled during capture)_\n`;
+      }
+
+      report += `\n━━━━━━━━━━━━━━━━━━━━━`;
+      return report;
+    },
+  },
 };
 
 /*
@@ -2048,9 +2217,41 @@ Separates vocals & instruments and places them in left & right stereo channels.
   merge: {
     wait: '⏳ *Merging media...*\n> Please wait a moment.',
     failed: '❌ Failed to merge media. Make sure media formats are valid and compatible.',
-    noMedia: 'Reply or send a video/audio with the *.merge* command',
-    promptNext: (type) => `📥 *FIRST ${type === 'video' ? 'VIDEO' : 'AUDIO'} SAVED*\n\n> Reply to this message with the next ${type === 'video' ? 'video' : 'audio'} to merge!`,
-    videoFooter: '- Reply to this video with another video to merge again!',
-    audioFooter: '- Reply to this audio with another audio to merge again!',
+    noMedia: 'Reply or send a video/audio/image with the *.merge* command',
+    promptNext: (type) => `📥 *FIRST ${type === 'video' ? 'VIDEO' : type === 'audio' ? 'AUDIO' : 'IMAGE'} SAVED*\n\n> Reply to this message with the next media (video/audio/image) to merge!`,
+    videoFooter: '- Reply to this video with another media to merge again!',
+    audioFooter: '- Reply to this audio with another media to merge again!',
   },
+  mix: {
+    wait: '⏳ *Mixing media...*\n> Please wait a moment.',
+    failed: '❌ Failed to mix media. Make sure media formats are valid and compatible.',
+    noMedia: 'Reply or send media (video/audio/image) with the *.mix* command',
+    promptNext: (type) => `📥 *FIRST ${type === 'video' ? 'VIDEO' : type === 'audio' ? 'AUDIO' : 'IMAGE'} SAVED*\n\n> Reply to this message with the second media to mix!\n\n💡 *Mix Options:*\n• *Video + Audio*: mix background music into video\n  > Option: \`.mix replace\` (replace original video sound)\n  > Option: \`.mix 0.3\` (adjust background music volume)\n• *Image + Audio*: create video from image and sound\n• *Audio + Audio*: mix 2 audios to play simultaneously`,
+    videoFooter: '- Reply to this video with another media to mix again!',
+    audioFooter: '- Reply to this audio with another media to mix again!',
+  },
+};
+
+Data.infos.rich = {
+  htmlHelp: (prefix = '.') => `🌐 *HTML BUBBLE CARD GUIDE* 🌐\n\nSend an HTML URL, raw HTML code, or song title to render it directly inside WhatsApp chat bubble.\n\n• *${prefix}richhtml <url>*\n> Render interactive HTML page in chat bubble\n\n• *${prefix}richhtml <html_code>*\n> Render raw HTML code in chat bubble\n\n• *${prefix}spotifylive [title/room_code]*\n> Open Spotify Live & Listen Together music player in chat bubble\n\n*Example:*\n> ${prefix}spotifylive blue yung kai\n> ${prefix}spotifylive ABCD\n> ${prefix}richhtml https://c.termai.cc/t184/uyEz6b1.html?q=Komang&key=Bell409`,
+  htmlInvalidUrl: '⚠️ *Invalid URL or HTML code!*\n> Please enter a URL starting with http:// or https://, or provide raw HTML code.',
+  htmlFailedFetch: '❌ Failed to fetch HTML content from the provided URL!',
+  spotifyHelp: (prefix = '.') => `🎵 *SPOTIFY LIVE & LISTEN TOGETHER* 🎵\n\nListen to your favorite music directly inside WhatsApp chat bubble with clear audio streaming, realtime synced lyrics, and Listen Together with friends!\n\n📻 *KEY FEATURES*\n• *Fast Streaming:* Direct audio playback over WebSocket without manual downloads\n• *Realtime Lyrics:* Auto-synced song lyrics with tap to seek\n• *Listen Together:* Realtime synced tracks, play/pause, and playback position with friends in the same room\n\n📱 *COMMAND GUIDE*\n• *${prefix}spotifylive <song title>*\n> Open music player and search song instantly (Solo Mode)\n> _Example: ${prefix}spotifylive Komang Raim Laode_\n\n• *${prefix}spotifylive create*\n> Create a new Listen Together room and get a 4-character room code\n\n• *${prefix}spotifylive join <room_code>*\n> Join a friend's room to listen to music together\n> _Example: ${prefix}spotifylive join A1B2_\n\n• *${prefix}spotifylive <room_code>*\n> Quick join directly by typing 4-character room code\n> _Example: ${prefix}spotifylive A1B2_`,
+  roomCreated: (code, host, prefix = '.') => `📻 *LISTEN TOGETHER ROOM CREATED*\n\n• *Room Code:* \`${code}\`\n• *Host:* ${host}\n• *Status:* Active ⚡\n\n> Share the code above with friends or in group chats!\n> Friends can join by typing:\n> • *${prefix}spotifylive join ${code}*\n> or simply: *${prefix}spotifylive ${code}*`,
+};
+
+Data.infos.tts = {
+  voicePrompt: 'Please include the text to speak!',
+  voiceList: (voices) =>
+    `List voice models:\n${(voices || []).map((v) => `- ${v}`).join('\n')}\n\nExample: _.elevenlabs jokowi|hello_ or _.jokowi hello_`,
+  voiceNotFound: (msg, voices) =>
+    `❗ *${msg || 'Voice model not available'}*\n\nList voice models:\n${(voices || []).map((v) => `- ${v}`).join('\n')}\n\nExample: _.elevenlabs jokowi|hello_ or _.jokowi hello_`,
+  apiLimit: (status, msg) => ({
+    body: `❗ *API RESPONSE STATUS: ${status}*\n\n${msg}`,
+    footer: `Please Buy/Use a higher plan to get higher usage limits at https://termai.cc#pricing\nCheck reset time with command: .cekapikey`,
+  }),
+  gttsList: (languages) =>
+    `List languages:\n${Object.keys(languages)
+      .map((a) => '- ' + a + ' [ ' + languages[a] + ' ]')
+      .join('\n')}\n\nExample: _.gtts id|hello_`,
 };

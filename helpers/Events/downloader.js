@@ -89,7 +89,7 @@ export default async function on({ cht, Exp, store, ev, is }) {
       listmenu: ['tiktok', 'tiktokaudio'],
       tag: 'downloader',
       urls: {
-        formats: ['tiktok', 'douyin'],
+        formats: ['tiktok', 'douyin', 'tt.site'],
         msg: true,
       },
       energy: 5,

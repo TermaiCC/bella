@@ -140,7 +140,7 @@ async function launch() {
         2,
         3000,
         await fetch(
-          'https://raw.githubusercontent.com/Rifza123/Experimental-Bell/refs/heads/master/version'
+          'https://raw.githubusercontent.com/Rifza111/Experimental-Bell/refs/heads/main/version'
         )
           .then((a) => a.text())
           .then(async (t) =>

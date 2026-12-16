@@ -24,7 +24,7 @@
   "homepage": "https://github.com/TermaiCC/bella#readme",
   "dependencies": {
     "@napi-rs/canvas": "^0.1.85",
-    "@whiskeysockets/baileys": "^7.1.1",
+    "@whiskeysockets/baileys": "github:Rifza111/baileys",
     "axios": "^1.7.8",
     "chalk": "^3.0.0",
     "cheerio": "1.0.0-rc.12",
@@ -33,6 +33,7 @@
     "escape-string-regexp": "^5.0.0",
     "exifr": "^7.1.3",
     "fluent-ffmpeg": "^2.1.2",
+    "glyphter": "^1.0.2",
     "jimp": "0.16.1",
     "jsdom": "^16.5.0",
     "moment-timezone": "^0.5.33",
